@@ -304,49 +304,74 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 **Phase 4.5: 实际运行验证（CRITICAL — 不能跳过）**
 
 > 单元测试验证的是隔离后的纯逻辑，不能替代真实环境下的功能验证。
-> 必须启动应用，确认功能真的可以用。
+> 验证分三层，按顺序执行：自动化测试 → 启动应用验证 → UI 视觉验证。
 
-13. **判断项目类型并启动应用**：
+**第一层：自动化测试（优先使用项目已有的测试框架）**
+
+13. **检测并运行项目自动化测试**：
+
+    在 Phase 1 第 2 步中已经探索了项目的测试框架。此处按探索结果运行：
+
+    | 测试类型 | 检测方式 | 运行命令 |
+    |---------|---------|---------|
+    | 单元测试 | vitest/jest/pytest/go test 配置存在 | `pnpm test` / `npm test` / `pytest` / `go test ./...` |
+    | E2E 测试 | playwright/cypress 配置存在 | `pnpm test:e2e` / `npx playwright test` |
+    | 集成测试 | 项目 package.json 中有 test:integration | 对应命令 |
+
+    - 全部 PASS → 在日志记录测试结果摘要，继续第二层
+    - 有失败 → 回到 Phase 3 修复，不跳过
+
+    > 如果项目没有自动化测试（不应该发生 — Phase 1 第 2 步会拦截），跳到第二层。
+
+**第二层：启动应用功能验证**
+
+14. **启动应用**：
 
     | 项目类型 | 启动方式 | 验证方式 |
     |---------|---------|---------|
-    | Electron 桌面应用 | `npm run dev` / `pnpm dev`（tmux 后台） | 观察窗口、DevTools 日志 |
-    | Web 前端 | `npm run dev`（tmux 后台） | 浏览器访问、Playwright 快照 |
-    | API 后端 | `npm start` / `go run`（tmux 后台） | curl 请求、检查响应 |
+    | Electron 桌面应用 | `npm run dev` / `pnpm dev`（tmux 后台） | DevTools 日志 + computer-use |
+    | Web 前端 | `npm run dev`（tmux 后台） | 浏览器访问 + computer-use |
+    | API 后端 | `npm start` / `go run`（tmux 后台） | curl 请求 |
     | CLI 工具 | 直接运行命令 | 检查输出 |
-    | 纯库/SDK | 跳过此步（单元测试足够） | — |
+    | 纯库/SDK | 跳过（自动化测试足够） | — |
 
     启动命令放在 tmux 中后台运行：
     ```bash
     tmux new-session -d -s task-verify "<启动命令>"
     ```
-    等待启动完成（检查日志或端口），超时 60 秒。
 
-14. **功能验证**：
-
-    针对每条验收标准，做真实验证（不是看单元测试结果）：
+15. **功能验证**（对每条验收标准做真实验证）：
 
     | 验证手段 | 适用场景 |
     |---------|---------|
-    | 读取 dev server 日志（tmux capture-pane） | 检查心跳是否在发、请求是否正确 |
-    | Playwright 浏览器快照（如有 playwright） | UI 按钮是否存在、点击后是否有响应 |
-    | curl / fetch 请求 | API 端点是否正常返回 |
-    | 检查文件系统 | 日志文件是否生成、格式是否正确 |
-    | 检查进程/端口 | 服务是否在监听 |
+    | 读取 dev server 日志（tmux capture-pane） | 检查后台服务是否正常运行 |
+    | curl / fetch 请求 | API 端点验证 |
+    | 检查文件系统 | 日志/配置文件是否正确生成 |
+    | computer-use 操作界面 | Electron/Web 应用的 UI 交互验证 |
+
+**第三层：UI 视觉验证（仅 UI 相关任务）**
+
+16. **如果任务涉及 UI 变动**（Phase 1 第 4 步已标记），用 computer-use 做视觉检查：
+
+    - 截图/观察 UI 布局是否符合设计方案
+    - 交互操作：点击按钮、填写表单、检查动画/过渡
+    - 对比修改前后的视觉差异
+    - 检查响应式/不同窗口尺寸下的表现
 
     每条验证结果记录到执行日志：
     ```
     [<时间戳>] 实际验证:
-      - [PASS] 心跳定时器已启动（dev 日志可见 heartbeat send 周期输出）
-      - [PASS] UI 按钮"上传日志"存在于设置菜单
-      - [FAIL] 点击上传后无 loading 提示 → 需修复
+      - [PASS] 自动化测试: 13 个全部通过
+      - [PASS] 应用启动正常，心跳日志可见
+      - [PASS] 问题反馈按钮可点击，弹框正常弹出
+      - [FAIL] 弹框在小窗口下文本溢出 → 需修复
     ```
 
-15. **验证失败处理**：
-    - 有 FAIL 项 → 回到 Phase 3 修复代码 → 重新跑 Phase 4 + 4.5
-    - 全部 PASS → 继续 Phase 5
+17. **验证失败处理**：
+    - 任何一层有 FAIL → 回到 Phase 3 修复 → 重新跑 Phase 4 + 4.5
+    - 三层全 PASS → 继续 Phase 5
 
-16. **清理验证环境**：
+18. **清理验证环境**：
     ```bash
     tmux kill-session -t task-verify 2>/dev/null
     ```
