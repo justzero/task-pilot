@@ -85,6 +85,15 @@ print(task_id)
 | base_branch | 基于哪个分支执行？（留空则使用项目默认分支） | 分支名或空 |
 | depends_on | 依赖哪些任务？（留空则无依赖，多个用逗号分隔如 1,2） | 任务 ID 或空 |
 
+### 第四步 a2：目标确认（bug-fix / self-iteration 类型）
+
+> 仅当 type 为 `bug-fix` 或 `self-iteration` 时执行。`feature` 和 `experiment` 跳过。
+
+- **bug-fix** → 问：`这个 bug 修复后，预期的正确行为是什么？`
+- **self-iteration** → 问：`这个改进完成后，目标状态是什么？`
+
+将回答作为验收标准的第一条插入。
+
 ### 第四步 b：解析依赖
 
 如果用户输入了 `depends_on`：
