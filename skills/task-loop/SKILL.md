@@ -349,19 +349,40 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
     | 检查文件系统 | 日志/配置文件是否正确生成 |
     | computer-use 操作界面 | Electron/Web 应用的 UI 交互验证 |
 
-**第三层：UI 视觉验证（仅当前两层无法覆盖时）**
+**第三层：UI 视觉验证（Playwright，仅当前两层无截图时）**
 
 16. **判断是否需要第三层**：
 
-    - 如果第一层的 E2E 测试（Playwright/Cypress）已经生成了 UI 截图 → **跳过第三层**（截图已足够验证视觉效果）
-    - 如果第二层启动应用时已通过 Playwright 等工具截取了页面快照 → **跳过第三层**
-    - 只有当任务涉及 UI 变动，且前两层都没有产出 UI 截图时 → 用 computer-use 做视觉检查：
+    - 如果第一层的 E2E 测试已经生成了 UI 截图 → **跳过第三层**
+    - 如果第二层已通过 Playwright 截取了页面快照 → **跳过第三层**
+    - 只有当任务涉及 UI 变动，且前两层都没有产出 UI 截图时 → 用 Playwright 做视觉验证：
 
-    computer-use 验证内容：
-    - 截图/观察 UI 布局是否符合设计方案
-    - 交互操作：点击按钮、填写表单、检查动画/过渡
-    - 对比修改前后的视觉差异
-    - 检查响应式/不同窗口尺寸下的表现
+    **Playwright 视觉验证流程**：
+
+    a) 检查项目是否已安装 Playwright（`npx playwright --version`）
+       - 未安装 → `npx playwright install --with-deps chromium`
+    b) 编写临时视觉验证脚本（或使用项目已有的 E2E 测试）：
+       ```typescript
+       // e2e/visual-verify.spec.ts
+       import { test, expect } from '@playwright/test'
+       
+       test('验证 UI 变更', async ({ page }) => {
+         // 导航到目标页面/触发目标组件
+         // 截图对比
+         await expect(page).toHaveScreenshot('feedback-modal.png')
+       })
+       ```
+    c) 对于 Electron 应用：使用 `electron` 作为 Playwright 的 browserType，或通过 `--remote-debugging-port` 连接已启动的 dev 实例
+    d) 运行并检查截图：
+       ```bash
+       npx playwright test e2e/visual-verify.spec.ts --update-snapshots  # 首次生成基线
+       ```
+    e) 将截图保存到执行日志中引用的路径，供用户审查
+
+    验证内容：
+    - 截图 UI 布局是否符合设计方案
+    - 交互操作：点击按钮、填写表单、检查状态变化
+    - 不同窗口尺寸下的表现（如需要）
 
     每条验证结果记录到执行日志：
     ```
