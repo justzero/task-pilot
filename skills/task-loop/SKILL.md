@@ -683,6 +683,30 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
      状态:    done
    ```
 
+#### 5g-1b. 用户验收拒绝处理
+
+当用户审查完成的任务后不满意（通过 `/task-reject <id> <原因>` 触发），任务进入 `rejected` 状态：
+
+- **与 failed 的区别**：failed 是执行过程中出错，rejected 是执行完成但用户不满意
+- **与 redo 的区别**：redo 是重新执行同样的任务，rejected 会带上拒绝原因让 agent 第二次知道哪里不对
+
+**rejected 任务文件变更**：
+- `status: "rejected"`
+- `result: "rejected"`
+- `rejected_at: "<ISO-8601>"`
+- `rejected_reason: "<用户说的原因>"`
+- 任务文件移到 `failed/`（和 failed 放一起，但 result 不同可区分）
+- 旧分支保留（供参考对比，但重做时会删掉）
+
+**重做 rejected 任务**（通过 `/task-redo <id>`）：
+- 读取 `rejected_reason`，写入重做后任务文件的执行日志开头：
+  ```
+  --- Redo (rejected) ---
+  上次拒绝原因: <rejected_reason>
+  ```
+- agent 执行时必须针对拒绝原因做出改进，不能重复同样的实现
+- 删除旧分支，从头创建新分支
+
 #### 5g-2. experiment 类型特殊处理
 
 experiment 任务不同于其他类型 — 它的目标是**验证一个假设**，可能需要多轮迭代才有结论。
