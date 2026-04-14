@@ -259,6 +259,56 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
     npm run lint / eslint / ruff / golangci-lint
     ```
 
+**Phase 4.5: 实际运行验证（CRITICAL — 不能跳过）**
+
+> 单元测试验证的是隔离后的纯逻辑，不能替代真实环境下的功能验证。
+> 必须启动应用，确认功能真的可以用。
+
+13. **判断项目类型并启动应用**：
+
+    | 项目类型 | 启动方式 | 验证方式 |
+    |---------|---------|---------|
+    | Electron 桌面应用 | `npm run dev` / `pnpm dev`（tmux 后台） | 观察窗口、DevTools 日志 |
+    | Web 前端 | `npm run dev`（tmux 后台） | 浏览器访问、Playwright 快照 |
+    | API 后端 | `npm start` / `go run`（tmux 后台） | curl 请求、检查响应 |
+    | CLI 工具 | 直接运行命令 | 检查输出 |
+    | 纯库/SDK | 跳过此步（单元测试足够） | — |
+
+    启动命令放在 tmux 中后台运行：
+    ```bash
+    tmux new-session -d -s task-verify "<启动命令>"
+    ```
+    等待启动完成（检查日志或端口），超时 60 秒。
+
+14. **功能验证**：
+
+    针对每条验收标准，做真实验证（不是看单元测试结果）：
+
+    | 验证手段 | 适用场景 |
+    |---------|---------|
+    | 读取 dev server 日志（tmux capture-pane） | 检查心跳是否在发、请求是否正确 |
+    | Playwright 浏览器快照（如有 playwright） | UI 按钮是否存在、点击后是否有响应 |
+    | curl / fetch 请求 | API 端点是否正常返回 |
+    | 检查文件系统 | 日志文件是否生成、格式是否正确 |
+    | 检查进程/端口 | 服务是否在监听 |
+
+    每条验证结果记录到执行日志：
+    ```
+    [<时间戳>] 实际验证:
+      - [PASS] 心跳定时器已启动（dev 日志可见 heartbeat send 周期输出）
+      - [PASS] UI 按钮"上传日志"存在于设置菜单
+      - [FAIL] 点击上传后无 loading 提示 → 需修复
+    ```
+
+15. **验证失败处理**：
+    - 有 FAIL 项 → 回到 Phase 3 修复代码 → 重新跑 Phase 4 + 4.5
+    - 全部 PASS → 继续 Phase 5
+
+16. **清理验证环境**：
+    ```bash
+    tmux kill-session -t task-verify 2>/dev/null
+    ```
+
 **Phase 5: 提交**
 
 13. **提交代码**：
