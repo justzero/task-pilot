@@ -1,0 +1,208 @@
+---
+name: task-add
+description: 向当前项目的任务队列中添加一条新任务
+version: 1.0.0
+triggers:
+  - /task-add
+  - 添加任务
+  - 新建任务
+  - add task
+allowed-tools:
+  - Read
+  - Write
+  - Edit
+  - Bash
+  - Glob
+  - Grep
+  - AskUserQuestion
+---
+
+# task-add — 添加新任务
+
+## 概述
+
+在当前项目目录下运行，向 task-pilot 系统的任务队列中添加一条新任务。
+
+## 执行步骤
+
+### 第一步：识别当前项目
+
+1. 获取当前工作目录（cwd）。
+2. 扫描 `~/.tasks/projects/` 下所有子目录，读取每个项目的 `project.yaml`（或类似配置），找到 `path` 字段与 cwd 匹配的项目。
+3. 如果未找到匹配的项目，**立即停止**并告知用户：
+
+   > 当前目录未注册为 task-pilot 项目。请先运行 `/task-register` 注册项目。
+
+4. 记录匹配的项目名称 `<project_name>`。
+
+### 第二步：原子性读取并递增任务 ID
+
+使用单条 Bash 命令原子性地读取并递增 `next_id`，避免并发会话产生重复 ID：
+
+```bash
+python3 -c "
+import yaml, fcntl, os
+path = os.path.expanduser('~/.tasks/config.yaml')
+with open(path, 'r+') as f:
+    fcntl.flock(f, fcntl.LOCK_EX)
+    data = yaml.safe_load(f)
+    task_id = data['next_id']
+    data['next_id'] = task_id + 1
+    f.seek(0)
+    yaml.dump(data, f, default_flow_style=False, allow_unicode=True)
+    f.truncate()
+print(task_id)
+"
+```
+
+将输出的数字作为本次任务的 `id`。此操作通过文件锁保证并发安全。
+
+### 第二步 b：检测当前 Git 分支
+
+用 Bash 获取当前分支名，作为 `base_branch`：
+
+```bash
+git rev-parse --abbrev-ref HEAD
+```
+
+- 如果命令成功 → 记录输出为 `base_branch`
+- 如果不在 git 仓库中 → `base_branch` 留空，后续 task-loop 会回退到 project.yaml 的 `default_branch`
+
+### 第三步：交互式收集任务信息
+
+使用 `AskUserQuestion` 依次收集以下字段（每次一个问题）：
+
+| 字段 | 提示语 | 合法值 |
+|------|--------|--------|
+| title | 请输入任务标题 | 自由文本 |
+| type | 请选择任务类型 (experiment / feature / bug-fix / self-iteration) | `experiment` `feature` `bug-fix` `self-iteration` |
+| priority | 请选择优先级 (high / medium / low) | `high` `medium` `low` |
+| description | 请输入任务描述（尽量详细，包括背景、动机、约束） | 自由文本（多行） |
+| acceptance_criteria | 请输入验收标准（多条用换行分隔） | 自由文本（多行） |
+
+### 第三步 b：自动收集项目上下文
+
+在用户填写完毕后，**自动**收集以下上下文信息（不需要用户操作），写入任务文件：
+
+1. **项目技术栈**：读取 `package.json`、`Cargo.toml`、`go.mod`、`pyproject.toml` 等判断语言和框架
+2. **相关文件提示**：基于任务 title 和 description 中的关键词，用 Grep 搜索可能相关的文件路径（最多 10 个）
+3. **项目约定**：读取项目 `CLAUDE.md`（如存在），提取关键约定
+4. **经验库参考**：读取 `~/.tasks/projects/<project_name>/learnings.md`（如存在），提取与当前任务类型相关的历史经验
+
+### 第三步 c：预判问题
+
+基于收集的上下文和任务描述，**自动生成**可能会遇到的问题，并尝试预先回答：
+
+1. 分析任务描述中是否有模糊表述（如"优化"、"改进"、"重构"没有具体目标）
+2. 检查是否涉及多个可选方案（如技术选型、UI 布局选择）
+3. 检查是否涉及破坏性操作（删除、迁移、改接口）
+4. 如果发现潜在问题，用 `AskUserQuestion` 逐个询问用户（单问题原则）：
+
+```
+任务描述中提到"优化性能"，具体指哪方面？
+  A) 减少首屏加载时间
+  B) 减少内存占用
+  C) 减少 API 调用延迟
+  D) 其他（请说明）
+```
+
+5. 将预判问答写入任务文件的 `## 预判问答` 部分
+
+> 目标：把可能导致阻塞的问题在创建阶段就解决掉。
+
+### 第四步：推断 auto_execute
+
+1. 读取 `~/.tasks/config.yaml` 中的 `auto_execute_rules` 部分。
+2. 根据任务的 `type` 和规则配置，判断该任务是否可以自动执行。
+3. 如果规则中该 `type` 标记为允许自动执行，则 `auto_execute: true`，否则为 `false`。
+
+### 第五步：生成 slug
+
+从 `title` 生成 slug：
+
+1. 转为小写。
+2. 将非字母数字字符替换为 `-`。
+3. 合并连续的 `-`。
+4. 去除首尾 `-`。
+5. 截断至最多 **30** 个字符（在单词边界处截断，避免截断单词中间）。
+
+### 第六步：写入任务文件
+
+在 `~/.tasks/projects/<project_name>/queue/` 目录下创建任务文件，文件名格式：
+
+```
+<id>-<slug>.md
+```
+
+文件内容使用以下模板：
+
+```markdown
+---
+id: <id>
+title: "<title>"
+type: <type>
+priority: <priority>
+auto_execute: <true|false>
+source: "self"
+base_branch: "<当前 Git 分支名>"
+branch: ""
+status: "queued"
+created_at: "<ISO 8601 时间戳>"
+started_at: ""
+completed_at: ""
+result: ""
+---
+
+## 描述
+
+<description>
+
+## 验收标准
+
+<acceptance_criteria，每条一行，以 - 开头>
+
+## 上下文
+
+### 技术栈
+<自动检测的语言、框架、构建工具>
+
+### 相关文件
+<基于关键词搜索匹配的文件路径列表>
+
+### 项目约定
+<从项目 CLAUDE.md 提取的关键约定，如无则写"无">
+
+### 历史经验
+<从 learnings.md 提取的相关经验，如无则写"首次处理此类任务">
+
+## 预判问答
+<创建时预判的问题和用户回答，如无则写"无需预判">
+
+## 执行日志
+
+（暂无）
+```
+
+### 第七步：更新 config.yaml
+
+编辑 `~/.tasks/config.yaml`，将 `next_id` 的值加 1。
+
+### 第八步：确认完成
+
+向用户输出确认信息：
+
+> 任务已创建：`~/.tasks/projects/<project_name>/queue/<id>-<slug>.md`
+>
+> - ID: <id>
+> - 标题: <title>
+> - 类型: <type>
+> - 优先级: <priority>
+> - 自动执行: <auto_execute>
+> - 状态: queued
+
+## 注意事项
+
+- 所有时间戳使用 ISO 8601 格式（例如 `2026-04-14T10:30:00+08:00`）。
+- `queue/` 目录不存在时自动创建。
+- YAML frontmatter 中的字符串值如果包含特殊字符，需用引号包裹。
+- 验收标准在写入时每条前加 `- `，形成 Markdown 无序列表。
