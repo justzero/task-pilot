@@ -206,7 +206,30 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 **Phase 1: 探索与规划（不写代码）**
 
 1. **探索项目结构**：读取项目根目录文件列表、`package.json`/`Cargo.toml`/`go.mod` 等，理解技术栈、目录结构、构建方式
-2. **探索现有测试**：查找项目已有的测试目录和测试框架（`__tests__/`、`test/`、`*.test.*`、`*.spec.*`），了解测试风格和约定
+2. **探索现有测试（关键检查点）**：
+   - 查找项目已有的测试目录和测试框架（`__tests__/`、`test/`、`*.test.*`、`*.spec.*`）
+   - 检查 `package.json` / `pyproject.toml` / `go.mod` 中是否有测试相关依赖（vitest/jest/pytest/go test）
+   - 检查是否有测试配置文件（`vitest.config.*`、`jest.config.*`、`pytest.ini`、`conftest.py`）
+   - 检查 learnings.md 中是否有关于测试框架的记录
+
+   **如果发现项目没有测试框架**（无测试目录 + 无测试依赖 + 无测试配置）：
+
+   > 这是一个阻塞性前置条件 — 没有测试框架就无法走 TDD 流程。
+
+   a) 将当前任务**放回 queue/**（mv active/ → queue/），恢复 status 为 queued，清空 started_at
+   b) 切换回默认分支，删除刚创建的任务分支
+   c) 创建一个 **high 优先级**的前置任务到 queue/：
+      ```
+      title: "引入测试框架（TDD 前置条件）"
+      type: self-iteration
+      priority: high
+      source: derived
+      status: queued
+      ```
+      描述中根据项目技术栈推荐合适的框架（JS/TS→Vitest，Python→pytest，Go→内置 go test）
+   d) 在执行日志记录：`[时间戳] 项目缺少测试框架，当前任务放回队列，先派生测试环境任务`
+   e) 跳到第六步（60 秒间隔）— 下次 tick 会先执行 high 优先级的测试框架任务，完成后再回到当前任务
+
 3. **探索相关代码**：基于任务描述中的关键词，搜索并阅读相关模块代码 — **同时观察编码模式并记录到 learnings.md**
 4. **UI 设计分析**（仅当任务涉及 UI 变动时）：
 
