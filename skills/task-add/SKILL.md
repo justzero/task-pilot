@@ -110,6 +110,23 @@ git rev-parse --abbrev-ref HEAD
 
 > 目标：把可能导致阻塞的问题在创建阶段就解决掉。
 
+### 第三步 d：依赖关系（可选）
+
+检查任务是否依赖其他任务：
+
+1. 如果任务描述中提到"基于 #X"、"需要 #X 先完成"、"在 #X 基础上"等表述 → 自动提取依赖 ID
+2. 使用 `AskUserQuestion` 确认：
+   ```
+   检测到可能的依赖关系：本任务依赖 #<id>（<title>）。确认吗？
+     A) 确认，添加依赖
+     B) 不需要依赖
+     C) 添加其他依赖（请输入 ID，逗号分隔）
+   ```
+3. 如果用户主动指定依赖 → 记录到 `depends_on` 字段
+4. 无依赖 → `depends_on` 留空数组 `[]`
+
+**循环依赖检测**：如果指定了依赖，检查是否形成循环（A→B→A）。发现循环 → 拒绝并提示用户调整。
+
 ### 第四步：推断 auto_execute
 
 1. 读取 `~/.tasks/config.yaml` 中的 `auto_execute_rules` 部分。
@@ -144,6 +161,7 @@ type: <type>
 priority: <priority>
 auto_execute: <true|false>
 source: "self"
+depends_on: []
 base_branch: "<当前 Git 分支名>"
 branch: ""
 status: "queued"
