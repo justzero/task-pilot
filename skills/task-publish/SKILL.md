@@ -95,6 +95,18 @@ print(task_id)
 
 如果用户留空 → `depends_on: []`
 
+### 第四步 c：设计讨论（feature / experiment 类型）
+
+> 仅当 type 为 `feature` 或 `experiment` 时执行。`bug-fix` 和 `self-iteration` 跳过。
+
+基于任务描述，智能生成 2-3 个关键设计问题，逐个用 `AskUserQuestion` 询问用户：
+
+- 每个问题提供选项 + 推荐
+- 最后一个选项始终是"全部交给 agent 决定"
+- 讨论结果写入任务文件的 `## 设计决策` 部分
+
+详细流程与 task-add 的"第三步 d"相同，参见 task-add SKILL.md。
+
 ### 第五步：推断 auto_execute
 
 1. 读取 `~/.tasks/config.yaml` 中的 `auto_execute_rules` 部分。
