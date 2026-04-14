@@ -349,10 +349,15 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
     | 检查文件系统 | 日志/配置文件是否正确生成 |
     | computer-use 操作界面 | Electron/Web 应用的 UI 交互验证 |
 
-**第三层：UI 视觉验证（仅 UI 相关任务）**
+**第三层：UI 视觉验证（仅当前两层无法覆盖时）**
 
-16. **如果任务涉及 UI 变动**（Phase 1 第 4 步已标记），用 computer-use 做视觉检查：
+16. **判断是否需要第三层**：
 
+    - 如果第一层的 E2E 测试（Playwright/Cypress）已经生成了 UI 截图 → **跳过第三层**（截图已足够验证视觉效果）
+    - 如果第二层启动应用时已通过 Playwright 等工具截取了页面快照 → **跳过第三层**
+    - 只有当任务涉及 UI 变动，且前两层都没有产出 UI 截图时 → 用 computer-use 做视觉检查：
+
+    computer-use 验证内容：
     - 截图/观察 UI 布局是否符合设计方案
     - 交互操作：点击按钮、填写表单、检查动画/过渡
     - 对比修改前后的视觉差异
