@@ -85,7 +85,12 @@ print(task_id)
 | base_branch | 基于哪个分支执行？（留空则使用项目默认分支） | 分支名或空 |
 | depends_on | 依赖哪些任务？（留空则无依赖，多个用逗号分隔如 1,2） | 任务 ID 或空 |
 
-### 第四步 a2：目标确认（bug-fix / self-iteration 类型）
+### 第四步 a2：大 bugfix 升级检测（bug-fix 类型）
+
+> 仅当 type 为 `bug-fix` 时。检查描述是否涉及 UI 变更或多模块改动 → 建议升级为 feature。
+> 详细逻辑与 task-add 的"第三步 a2"相同。
+
+### 第四步 a3：目标确认（bug-fix / self-iteration 类型）
 
 > 仅当 type 为 `bug-fix` 或 `self-iteration` 时执行。`feature` 和 `experiment` 跳过。
 

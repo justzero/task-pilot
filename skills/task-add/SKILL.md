@@ -80,7 +80,26 @@ git rev-parse --abbrev-ref HEAD
 | description | 请输入任务描述（尽量详细，包括背景、动机、约束） | 自由文本（多行） |
 | acceptance_criteria | 请输入验收标准（多条用换行分隔） | 自由文本（多行） |
 
-### 第三步 a2：目标确认（bug-fix / self-iteration 类型）
+### 第三步 a2：大 bugfix 升级检测（bug-fix 类型）
+
+> 仅当 type 为 `bug-fix` 时执行。
+
+检查 bug-fix 的描述是否涉及以下信号（任一命中即为"大 bugfix"）：
+- UI 变更（描述中包含：UI、弹框、页面、布局、样式、按钮等）
+- 多模块改动（描述中提到 3+ 个文件或模块）
+- 需要重新设计交互
+
+命中 → 建议升级为 feature：
+```
+这个 bug 修复涉及 UI 变更 / 多模块改动，建议改为 feature 类型以获得设计讨论。
+  A) 改为 feature（推荐 — 会触发设计讨论环节）
+  B) 保持 bug-fix
+```
+
+用户选 A → 将 type 改为 `feature`，后续走第三步 d 设计讨论。
+用户选 B → 保持 bug-fix，继续下方目标确认。
+
+### 第三步 a3：目标确认（bug-fix / self-iteration 类型）
 
 > 仅当 type 为 `bug-fix` 或 `self-iteration` 时执行。`feature` 和 `experiment` 跳过（它们有更详细的设计讨论）。
 
