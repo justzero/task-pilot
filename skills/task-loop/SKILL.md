@@ -106,9 +106,32 @@ ls ~/.tasks/projects/<name>/active/*.md 2>/dev/null
   1. 读取任务文件中 `## 用户回复` 部分
   2. 如果有新的回复内容（`blocked_at` 之后的回复）→ 清除 blocked 状态，将任务视为"继续执行"，进入 **第五步**
   3. 如果没有回复 → 跳到 **第六步**（270 秒间隔）
-- **`status: "queued"`** → 正常任务，直接进入 **第五步（执行任务）**
+- **`status: "queued"`** → 进入 **第四步 b（依赖检查）**
+- **`status: "pending_approval"`** → 跳过，检查队列中下一个任务
+- **`status: "waiting"`** → 跳过，检查队列中下一个任务
 
-> 注意：不再区分 auto_execute。**所有任务都自动执行**。`auto_execute` 字段仅作为风险标记参考。
+> 注意：不再区分 auto_execute。**所有 queued 任务都自动执行**。
+
+### 第四步 b：依赖检查
+
+读取任务文件的 `depends_on` 字段：
+
+- **`depends_on` 为空数组 `[]` 或字段不存在** → 无依赖，直接进入 **第五步**
+- **`depends_on` 非空** → 逐个检查依赖任务状态：
+
+  对每个依赖 ID，在当前项目的 queue/active/done/failed/ 中查找对应任务文件（`<dep_id>-*.md`）：
+
+  | 依赖任务状态 | 处理 |
+  |------------|------|
+  | 在 `done/` 且 `merged: true` | 依赖已满足（代码已在主分支），继续检查下一个 |
+  | 在 `done/` 但未 merge | 依赖已完成但代码在分支上，记录需要在任务分支上 merge 依赖分支 |
+  | 在 `queue/` 或 `active/` | 依赖未完成 → **跳过当前任务**，检查队列中下一个 |
+  | 在 `failed/` | 依赖失败 → 当前任务标记 `blocked`，`blocked_reason: "依赖任务 #<dep_id> 失败"` |
+  | 找不到 | 警告日志，视为已满足（可能是很早之前完成并归档的任务） |
+
+  **全部依赖满足后**：
+  - 如果有未 merge 的依赖 → 记录到变量 `pending_merges`（后续 5c 创建分支后先 merge 这些依赖分支）
+  - 进入 **第五步**
 
 ### 第五步：执行任务
 
@@ -156,6 +179,18 @@ git checkout -b task/<id>-<slug>
 ```
 
 其中 `<slug>` 从任务文件名中提取（去掉 `<id>-` 前缀和 `.md` 后缀）。
+
+**5c-2. 合并依赖分支（如有）**
+
+如果第四步 b 记录了 `pending_merges`（依赖任务已完成但未 merge 的分支列表）：
+
+```bash
+# 对每个未 merge 的依赖分支
+git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
+```
+
+- merge 成功 → 继续
+- merge 冲突 → 触发阻塞：`blocked_reason: "合并依赖分支 <dep_branch> 时冲突，需人工解决"`
 
 #### 5d. 加载上下文与经验
 

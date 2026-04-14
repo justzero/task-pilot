@@ -83,6 +83,17 @@ print(task_id)
 | description | 请输入任务描述 | 自由文本（多行） |
 | acceptance_criteria | 请输入验收标准（多条用换行分隔） | 自由文本（多行） |
 | base_branch | 基于哪个分支执行？（留空则使用项目默认分支） | 分支名或空 |
+| depends_on | 依赖哪些任务？（留空则无依赖，多个用逗号分隔如 1,2） | 任务 ID 或空 |
+
+### 第四步 b：解析依赖
+
+如果用户输入了 `depends_on`：
+1. 将逗号分隔的 ID 字符串解析为数组，如 `"1,2"` → `["1", "2"]`
+2. 检查每个依赖 ID 是否存在于目标项目的 queue/active/done/failed/ 中
+3. 不存在的 ID → 警告用户并确认是否继续
+4. 循环依赖检测：如果依赖的任务反过来也依赖当前任务 → 拒绝
+
+如果用户留空 → `depends_on: []`
 
 ### 第五步：推断 auto_execute
 
@@ -120,6 +131,7 @@ type: <type>
 priority: <priority>
 auto_execute: <true|false>
 source: "dispatch"
+depends_on: []
 base_branch: ""
 branch: ""
 status: "queued"
