@@ -538,6 +538,11 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
    ```
 7. 跳到 **第六步**，使用 270 秒间隔
 
+8. 在执行日志中标记用户介入点（供 /task-audit 统计分析）：
+   ```
+   [<时间戳>] [user-intervention] 阻塞等待用户决策: <blocked_reason>
+   ```
+
 **恢复执行**：用户通过 `/task-unblock <id> <回答>` 回复后，下次 loop tick 会：
 1. 检测到 blocked 任务有新回复
 2. 清除 `blocked_at`、`blocked_reason`、`status` 恢复为 `active`
