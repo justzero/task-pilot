@@ -88,7 +88,21 @@ Q1: <问题内容>
 **A2**: <用户回答>
 ```
 
-2. 用 Edit 更新 frontmatter：
+2. **记录纠正到 corrections.md**（阻塞 = agent 缺少信息或判断力的信号）：
+
+   在 `~/.tasks/corrections.md` 追加：
+   ```markdown
+   ### [correction] <YYYY-MM-DD> 任务 #<id> 阻塞后用户补充: <blocked_reason>
+   - **用户说了什么**: <用户回答摘要>
+   - **之前的做法**: agent 无法判断，触发阻塞
+   - **纠正后的做法**: <用户提供的决策/信息>
+   - **影响范围**: 同类任务
+   - **标签**: <从 blocked_reason 提取>
+   - **resolved**: true
+   - **counterfactual**: 如果用户没有回复，任务会一直阻塞
+   ```
+
+3. 用 Edit 更新 frontmatter：
    - `status: "blocked"` → `status: "active"`
    - 清除 `blocked_at`（设为空）
    - 清除 `blocked_reason`（设为空）

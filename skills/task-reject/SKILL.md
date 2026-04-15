@@ -59,6 +59,21 @@ allowed-tools:
 [<时间戳>] 用户验收拒绝: <原因>
 ```
 
+### 第三步 b：记录纠正到 corrections.md
+
+在 `~/.tasks/corrections.md` 追加纠正记录：
+
+```markdown
+### [correction] <YYYY-MM-DD> 任务 #<id> 验收拒绝: <一句话总结>
+- **用户说了什么**: <rejected_reason>
+- **之前的做法**: <从任务执行日志中提取 agent 的做法>
+- **纠正后的做法**: <基于拒绝原因推断应该怎么做>
+- **影响范围**: <这类任务都会受影响>
+- **标签**: <从原因中提取关键词，如 ui, testing, design, verification>
+- **resolved**: false
+- **counterfactual**: 如果用户没有拒绝，这个质量问题会被带到后续任务中
+```
+
 ### 第四步：移动到 failed/
 
 ```bash
