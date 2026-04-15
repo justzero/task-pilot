@@ -148,6 +148,10 @@ execution（必须实际执行验证，不能只检查 skill 文本）
 
 ### Phase 5: 两级验证
 
+> **硬性门禁（CRITICAL）**: 第二级验证必须通过 Agent 工具调用独立 sub-agent 执行。
+> 如果验证结果中没有 Agent 工具的调用记录，该实验自动 discard。
+> verify.sh 脚本自检**不是**合法的第二级验证 — 那是自己检查自己。
+
 **第一级：指令级预筛（快速，只用于排除明显不可行的改进）**
 
 - 读取修改后的 skill 文件
@@ -233,9 +237,29 @@ rate = 正向得分 * 0.6 + 对抗得分 * 0.4
 - "检查 skill 中是否包含 XX"不是合法证据
 - 合法证据 = 独立 sub-agent 实际执行产生的输出/日志/文件变更 + LLM 评分
 
+### Phase 5.5: 验证方式门禁检查（HARD GATE — 不可跳过）
+
+进入 Phase 6 之前，必须检查以下条件，**全部满足才能继续**：
+
+1. **sub-agent 调用检查**：本轮实验中是否通过 Agent 工具调用了至少 1 个独立 sub-agent 来执行验证？
+   - 是 → 继续
+   - 否 → **自动 discard**，在 ledger.tsv 记录 `status: discard, description: "验证未使用 sub-agent（硬性门禁）"`
+
+2. **证据完整性检查**：每个场景是否都有具体证据（不是"PASS"一个字）？
+   - 证据必须包含：sub-agent 的实际输出摘要或执行日志引用
+   - "检查 skill 中是否包含 XX" 不算证据 → 自动 discard
+   - verify.sh 脚本的 grep/wc 结果不算证据 → 自动 discard
+
+3. **对抗性场景检查**：是否有至少 2 个 adversarial 类型的场景？
+   - 是 → 继续
+   - 否 → **自动 discard**
+
+> 这个门禁存在的原因：之前 13 轮实验 100% keep 率，全部是自己写代码然后自己检查代码存在。
+> verify.sh 方式看起来像在测试，实际是在自欺欺人。只有独立 sub-agent 的黑盒执行结果才可信。
+
 ### Phase 6: keep/discard
 
-**keep（rate ≥ 0.85 且对抗得分 ≥ 0.5）**：
+**keep（rate ≥ 0.85 且对抗得分 ≥ 0.5 且通过 Phase 5.5 门禁）**：
 
 > 双门槛：综合 rate 不够高不行，对抗性场景全挂也不行。
 1. 记录到 ledger.tsv：
