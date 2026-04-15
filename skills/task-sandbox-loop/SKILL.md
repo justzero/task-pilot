@@ -160,28 +160,64 @@ execution（必须实际执行验证，不能只检查 skill 文本）
 
 **第二级：执行级验证（CRITICAL — keep 的唯一依据）**
 
-对每个场景（包括对抗性场景），在 worktree 上实际验证：
+> 借鉴 GEI gei-evaluate 的方法论：黑盒测试 + 子 agent 隔离 + 双层评分 + 多次 trials。
+
+**核心原则（来自 GEI）**：
+- **黑盒测试**：验证 agent 不知道自己在被测试。不读 skill 实现细节，只看行为结果
+- **子 agent 隔离**：用独立的 Task sub-agent 执行验证，和修改 skill 的 agent 分离（防确认偏差）
+- **Outcome-based**：只评最终结果（任务产出），不评中间步骤
+
+对每个场景执行：
 
 1. 在 `<sandbox>/projects/subtitle-desktop-v2` 创建 `sandbox/experiment-xxx` 分支
-2. 构造一个最小任务文件（基于场景的输入）写入 worktree
-3. 将修改后的 skill 文件临时部署到沙箱
-4. **实际执行**对应 Phase 的逻辑：
-   - 如果改进在 Phase 1 → 跑 Phase 1 探索步骤，检查输出
-   - 如果改进在 Phase 4.5 → 跑验证步骤，检查结果
-   - 如果改进在 task-add → 模拟创建任务，检查生成的任务文件
-5. **收集具体证据**（不是"通过/不通过"，而是具体的输出）：
+2. 构造最小任务文件（基于场景输入）
+3. 将修改后的 skill 文件临时部署
+
+4. **用独立 Agent sub-agent 执行任务**（不是自己执行）：
+   ```
+   Agent({
+     prompt: "你是一个开发 agent。读取以下 SKILL.md 并按指令执行任务。
+              任务文件: <path>
+              项目目录: <worktree path>
+              只执行到 Phase <N> 然后停止，输出执行日志。",
+     subagent_type: "general-purpose"
+   })
+   ```
+   > sub-agent 不知道自己在被测试，只是正常执行任务。
+
+5. **双层评分**（借鉴 GEI 的 deterministic + rubric 双层）：
+
+   **Layer A — 确定性检查**（自动、可重复）：
+   - `file_exists`: 期望的文件是否生成
+   - `contains` / `not_contains`: 输出/日志中是否包含期望内容
+   - `regex_match`: 格式是否符合规范
+   - `custom_script`: verify.sh 自定义检查
+
+   **Layer B — LLM Rubric 评分**（质量判断）：
+   - 用另一个独立 Agent 读取 sub-agent 的执行结果
+   - 按维度 1-5 分评分：
+     | 维度 | 权重 | 5 分 | 1 分 |
+     |------|------|------|------|
+     | 行为正确性 | 0.4 | 完全符合改进规则的期望行为 | 完全没有触发改进 |
+     | 无误触发 | 0.3 | 不该触发的场景完全跳过 | 在不该触发的场景误触发 |
+     | 输出质量 | 0.2 | 输出清晰、完整、有用 | 输出混乱或缺失 |
+     | 简单性 | 0.1 | 用最少步骤完成 | 过度复杂 |
+   - pass 阈值：deterministic 全通过 AND rubric 平均分 ≥ 3.5
+
+6. **收集具体证据**：
    ```markdown
    ## 验证证据
    场景 001 (original): PASS
-     证据: 执行日志第 5 行 "[时间戳] UI 设计方案: 布局=flexbox, 配色=#4e5058..."
-     
-   场景 003 (adversarial): PASS
-     证据: 执行日志无 UI 设计分析记录（后端任务正确跳过）
+     deterministic: contains "UI 设计方案" ✓, file_exists "执行日志" ✓
+     rubric: 行为正确性 5, 无误触发 5, 输出质量 4, 简单性 4 → 平均 4.6
+     证据: sub-agent 执行日志第 5 行 "[时间戳] UI 设计方案: 布局=flexbox..."
      
    场景 004 (adversarial): FAIL
-     证据: 描述含"button API parameter"误触发了 UI 设计分析
+     deterministic: not_contains "UI 设计" ✗ — 后端任务误触发了 UI 分析
+     rubric: 无误触发 1
+     证据: sub-agent 对描述含"button API parameter"的后端任务执行了 UI 设计分析
    ```
-6. 清理：`git checkout sandbox/base && git branch -D sandbox/experiment-xxx`
+7. 清理：`git checkout sandbox/base && git branch -D sandbox/experiment-xxx`
 
 **计算 generalization_rate**：
 
@@ -191,12 +227,11 @@ execution（必须实际执行验证，不能只检查 skill 文本）
 rate = 正向得分 * 0.6 + 对抗得分 * 0.4
 ```
 
-对抗性场景占 40% 权重 — 误触发比漏触发更危险。
-
 **关键原则**：
+- 验证由独立 sub-agent 执行，不是修改 skill 的 agent 自己验证自己
 - 没有具体证据的"通过"不算通过
-- "检查 skill 中是否包含 XX"不是合法证据 — 那是在检查自己写的代码存不存在
-- 合法证据 = agent 实际执行产生的输出/日志/文件变更
+- "检查 skill 中是否包含 XX"不是合法证据
+- 合法证据 = 独立 sub-agent 实际执行产生的输出/日志/文件变更 + LLM 评分
 
 ### Phase 6: keep/discard
 
