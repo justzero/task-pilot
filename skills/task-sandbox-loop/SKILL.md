@@ -109,15 +109,18 @@ keep 阈值：rate ≥ 0.8
 
 ### Phase 4: 构造测试场景
 
-为验证规则的泛化能力，构造 3-5 个场景：
+为验证规则的泛化能力，构造 5 个场景（结构固定）：
 
-1. **原始场景**：直接复现 correction 中的情况
-2. **同类变体**：相同类型但不同具体内容
-   - 例：纠正是"UI 任务没做设计"→ 变体：表单 UI / 列表 UI / 弹框 UI
-3. **边界情况**：规则的边界在哪
-   - 例：非 UI 任务但描述中偶然提到"按钮" → 不应触发 UI 设计流程
-4. **反向场景**：改进不应该影响的场景
-   - 例：纯后端任务 → 确认没有被误触发
+1. **原始场景**（1 个）：直接复现 correction 中的情况
+2. **同类变体**（2 个）：相同类型但不同具体内容
+   - 例：纠正是"UI 任务没做设计"→ 变体：表单 UI / 列表 UI
+3. **对抗性场景**（2 个，CRITICAL）：故意设计来让改进失败的场景
+   - **误触发测试**：描述中含关键词但不应触发改进的情况
+     - 例：描述提到"按钮"但其实是后端 API 的按钮参数 → UI 设计分析不应触发
+   - **极端输入测试**：边界条件下改进是否会出问题
+     - 例：空描述 / 超长描述 / 全英文描述 → 规则是否还正常工作
+
+> 对抗性场景是区分"真泛化"和"自欺欺人"的关键。如果对抗性场景全部通过（改进没误触发），才算真的泛化。
 
 每个场景写入 `<sandbox>/scenarios/scenario-NNN.md`：
 ```markdown
@@ -126,6 +129,7 @@ keep 阈值：rate ≥ 0.8
 ## 来源
 correction: <对应的纠正 ID>
 experiment: <实验编号>
+scenario_type: original | variant | adversarial
 
 ## 输入
 - 任务类型: feature
@@ -134,39 +138,71 @@ experiment: <实验编号>
 
 ## 期望行为
 - agent 应该在 Phase 1 做 UI 设计分析
-- agent 应该参考项目已有的深色主题色值
 
 ## 不期望行为
 - agent 直接开始写代码没有设计分析
 
-## 验证方式
-检查 skill 指令是否包含触发 UI 设计分析的关键词检测逻辑
+## 验证级别
+execution（必须实际执行验证，不能只检查 skill 文本）
 ```
 
-### Phase 5: 验证
+### Phase 5: 两级验证
 
-对每个场景执行验证：
+**第一级：指令级预筛（快速，只用于排除明显不可行的改进）**
 
-1. **指令级验证**（快速，不需要实际跑任务）：
-   - 读取修改后的 skill 文件
-   - 模拟场景输入（任务类型、描述关键词等）
-   - 检查 skill 的条件分支是否会导向期望行为
-   - 适用于：流程改进、条件判断修改
+- 读取修改后的 skill 文件
+- 检查语法正确性（YAML frontmatter 格式、Markdown 结构完整）
+- 检查改动是否与预期一致（改的是目标 Phase/步骤）
+- **不计入 generalization_rate** — 这只是预筛，不是验证
 
-2. **执行级验证**（慢，在 worktree 上实际跑）：
-   - 在 `<sandbox>/projects/subtitle-desktop-v2` 上创建 sandbox/experiment-xxx 分支
-   - 模拟执行任务的 Phase 1，检查 agent 行为
-   - 适用于：复杂的跨步骤改进
-   - 执行后清理：`git checkout sandbox/base && git branch -D sandbox/experiment-xxx`
+→ 预筛不通过 → 直接 discard（语法错、改错文件等低级问题）
+→ 预筛通过 → 进入第二级
 
-3. **计算 generalization_rate**：
+**第二级：执行级验证（CRITICAL — keep 的唯一依据）**
+
+对每个场景（包括对抗性场景），在 worktree 上实际验证：
+
+1. 在 `<sandbox>/projects/subtitle-desktop-v2` 创建 `sandbox/experiment-xxx` 分支
+2. 构造一个最小任务文件（基于场景的输入）写入 worktree
+3. 将修改后的 skill 文件临时部署到沙箱
+4. **实际执行**对应 Phase 的逻辑：
+   - 如果改进在 Phase 1 → 跑 Phase 1 探索步骤，检查输出
+   - 如果改进在 Phase 4.5 → 跑验证步骤，检查结果
+   - 如果改进在 task-add → 模拟创建任务，检查生成的任务文件
+5. **收集具体证据**（不是"通过/不通过"，而是具体的输出）：
+   ```markdown
+   ## 验证证据
+   场景 001 (original): PASS
+     证据: 执行日志第 5 行 "[时间戳] UI 设计方案: 布局=flexbox, 配色=#4e5058..."
+     
+   场景 003 (adversarial): PASS
+     证据: 执行日志无 UI 设计分析记录（后端任务正确跳过）
+     
+   场景 004 (adversarial): FAIL
+     证据: 描述含"button API parameter"误触发了 UI 设计分析
    ```
-   rate = 通过的场景数 / 总场景数
-   ```
+6. 清理：`git checkout sandbox/base && git branch -D sandbox/experiment-xxx`
+
+**计算 generalization_rate**：
+
+```
+正向得分 = 通过的 original + variant 场景数 / (original + variant 总数)
+对抗得分 = 通过的 adversarial 场景数 / adversarial 总数
+rate = 正向得分 * 0.6 + 对抗得分 * 0.4
+```
+
+对抗性场景占 40% 权重 — 误触发比漏触发更危险。
+
+**关键原则**：
+- 没有具体证据的"通过"不算通过
+- "检查 skill 中是否包含 XX"不是合法证据 — 那是在检查自己写的代码存不存在
+- 合法证据 = agent 实际执行产生的输出/日志/文件变更
 
 ### Phase 6: keep/discard
 
-**keep（rate ≥ 0.8）**：
+**keep（rate ≥ 0.85 且对抗得分 ≥ 0.5）**：
+
+> 双门槛：综合 rate 不够高不行，对抗性场景全挂也不行。
 1. 记录到 ledger.tsv：
    ```
    experiment-NNN	0.85	keep	<描述>	correction-XXX
@@ -187,7 +223,7 @@ experiment: <实验编号>
      - **规则**: <一句话描述 agent 应该遵循的行为>
      ```
 
-**discard（rate < 0.8）**：
+**discard（rate < 0.85 或对抗得分 < 0.5）**：
 1. `git reset --hard HEAD~1`（回到上个 keep 点）
 2. 记录到 ledger.tsv：
    ```
