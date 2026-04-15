@@ -48,10 +48,35 @@ keep 阈值：rate ≥ 0.8
 2. 读取 `<sandbox>/ledger.tsv`，过滤已实验过的纠正（避免重复）
 3. 选择未实验的纠正，按影响范围排序（优先高影响的）
 4. 如果所有纠正都已覆盖 → 进入**探索模式**：
+
+   **4a. 内部探索**（从自身经验中找改进）：
    - 读取各项目 learnings.md，找反复出现的 pitfall
-   - 对标最佳实践：检查 task-pilot 是否缺少某类机制
    - 分析 ledger.tsv 中 discard 的实验，找共性失败原因
    - 构造假设性场景
+
+   **4b. 外部对标**（从优秀项目中学习）：
+   
+   依次研究以下项目，用 WebFetch 读取源码和文档，对比 task-pilot 的差距：
+
+   | 项目 | 重点学什么 | 对标 task-pilot 的哪个部分 |
+   |------|----------|------------------------|
+   | `github.com/karpathy/autoresearch` | program.md 的实验指令设计、简单性准则 | sandbox-loop 的实验策略是否够精简 |
+   | `github.com/obra/superpowers` | skill 编排链、brainstorming 流程、spec 自审 | task-add 的设计讨论是否够完整 |
+   | `github.com/garrytan/gstack` | browse daemon 集成、视觉 QA、canary 监控 | Phase 4.5 的自动化验证是否够强 |
+   | `github.com/garrytan/gbrain` | compiled truth + timeline 双层模型、dream cycle | 知识三层架构的编译逻辑是否够好 |
+   | `github.com/nousresearch/hermes-agent` | skill 自动生成、nudge 自触发、用户建模 | 自省机制和 skill 自生成能力 |
+
+   对标流程：
+   1. 用 WebFetch 读取项目 README 和关键文件（如 SKILL.md、program.md）
+   2. 提取该项目的一个具体机制
+   3. 检查 task-pilot 是否已有对应能力
+   4. 如果缺少 → 作为本轮实验的改进目标
+   5. 每轮探索模式只对标一个项目的一个机制（避免一次改太多）
+
+   **4c. 轮换策略**：
+   - 内部探索和外部对标交替进行（不是用完内部才对标）
+   - 每 5 轮实验中：3 轮内部探索 + 2 轮外部对标
+   - 对标过的机制记录到 ledger.tsv 避免重复
 
 ### Phase 2: 分析根因 + brainstorm 方案
 
