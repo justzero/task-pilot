@@ -57,16 +57,18 @@ date +"%Y-%m-%d %H"
 
 需要进行时间槽检查：
 
-1. 判断当前属于哪个时间槽：
-   - `current_hour >= morning_hour` 且 `current_hour < evening_hour` → 时间槽为 `morning`
-   - `current_hour >= evening_hour` 或 `current_hour < morning_hour` → 时间槽为 `evening`
+1. 判断当前属于哪个时间槽（三个时段）：
+   - `current_hour >= morning_hour` 且 `current_hour < noon_hour` → 时间槽为 `morning`（晨会）
+   - `current_hour >= noon_hour` 且 `current_hour < evening_hour` → 时间槽为 `noon`（午检）
+   - `current_hour >= evening_hour` 或 `current_hour < morning_hour` → 时间槽为 `evening`（晚报）
 2. 检查日报文件 `~/.tasks/daily/<today>.md` 是否已存在：
    - 如果 **不存在** → 继续生成
-   - 如果 **已存在** → 用 Grep 工具检查文件中是否包含**当天日期标题之后**的对应时间槽标记：
-     - 早报标记：`<!-- morning YYYY-MM-DD -->`（包含日期以避免跨天误判）
-     - 晚报标记：`<!-- evening YYYY-MM-DD -->`（包含日期以避免跨天误判）
-   - 如果对应标记 **已存在** → 输出"当前时间槽日报已生成，跳过"并 **停止**
-   - 如果对应标记 **不存在** → 继续生成，将新内容追加到现有文件（使用 Edit 追加，不覆盖已有时间槽内容）
+   - 如果 **已存在** → 用 Grep 工具检查文件中是否包含对应时间槽标记：
+     - 晨会标记：`<!-- morning YYYY-MM-DD -->`
+     - 午检标记：`<!-- noon YYYY-MM-DD -->`
+     - 晚报标记：`<!-- evening YYYY-MM-DD -->`
+   - 如果对应标记 **已存在** → 输出"当前时间槽已生成，跳过"并 **停止**
+   - 如果对应标记 **不存在** → 继续生成，追加到现有文件
 
 ### 第三步：扫描所有项目任务
 
@@ -121,31 +123,98 @@ date +"%Y-%m-%d %H"
 
 对于 `auto_execute: false` 的任务，标注"待确认"；对于 `auto_execute: true` 的任务，标注"待执行"。
 
-### 第六步：生成日报内容
+### 第六步：按时段生成内容
 
-按以下模板组装日报内容：
+根据当前时间槽（或手动触发时生成完整版），选择对应模板：
+
+#### 晨会模板（morning）
 
 ```markdown
-# 日报 YYYY-MM-DD
+<!-- morning YYYY-MM-DD -->
+# 晨会 YYYY-MM-DD
 
-## 概览
+## 昨晚进展
+- 自上次晚报以来完成: N 个
+- 新增队列: N 个（含派生）
+
+## 今日计划
+### <project-name>
+- [ ] #<id> <title> (type) — 优先级: high/medium/low
+- [~] #<id> <title> — 等待中: <waiting_for>
+
+## 阻塞/待审批提醒
+- #<id> <title> — 待审批（/task-approve）
+- #<id> <title> — 阻塞中（/task-unblock）
+
+## 元反思
+- corrections.md 新增: N 条
+- 系统性盲区: <标签>（如有）
+- 昨日用户介入: N 次（阻塞 N + 拒绝 N + 手动操作 N）
+```
+
+#### 午检模板（noon）
+
+```markdown
+<!-- noon YYYY-MM-DD -->
+# 午检 YYYY-MM-DD
+
+## 上午进度
+- 完成: N 个
+- 进行中: N 个
+- 新增派生: N 个
+
+## 下午优先
+### <project-name>
+- [ ] #<id> <title> — 优先级: high
+- 优先级调整说明（如有变化）
+
+## 阻塞状态
+- #<id> — 已阻塞 Xh，等待: <reason>
+
+## 元反思
+- 上午纠正/阻塞模式: <分析>
+- 需要调整方向的任务: <如有>
+- 上午改进成效: <之前的改进是否生效>
+```
+
+#### 晚报模板（evening）
+
+```markdown
+<!-- evening YYYY-MM-DD -->
+# 晚报 YYYY-MM-DD
+
+## 全天概览
 - 总任务: N | 完成: N | 进行中: N | 队列中: N | 失败: N
 
 ## 各项目进展
-
 ### <project-name>
-- [x] #003 修复登录 token 刷新 (bug-fix) — 12:30 完成
-- [x] #005 优化数据库查询 (self-iteration) — 15:20 完成
-- [ ] #007 新增导出 PDF 功能 (feature) — 队列中，待确认
-- [!] #006 实验 RAG 检索优化 (experiment) — 失败
-
-### <another-project>
-- ...
+- [x] #<id> <title> (type) — HH:MM 完成
+- [!] #<id> <title> — 失败/拒绝
 
 ## 明日计划
 - <project>: #<id> <title> — 待执行
-- <project>: #<id> <title> — 待确认
+
+## 智能分析
+### 跨项目经验
+### 效率趋势
+### 知识生命周期管理（仅晚报执行）
+
+## 元反思
+### 全天 corrections 汇总
+- 总纠正: N 次 | 未解决: N 条
+- 系统性盲区: <标签分布>
+### 反事实推理
+- 今日最重要的用户纠正: <描述>
+- 如果用户没提出: <影响评估>
+### 改进成效
+- 之前实施的改进是否生效？<评估>
+### 自动派生改进任务
+- #<id> <title> → <project>（auto/pending）
 ```
+
+#### 手动触发模板
+
+手动运行 `/task-daily` 时，生成完整版（合并晨会 + 午检 + 晚报的全部内容），不带时间槽标记。
 
 格式规则：
 - 已完成任务（done）：使用 `- [x]`，从 `completed_at` 提取 `HH:MM` 显示完成时间
