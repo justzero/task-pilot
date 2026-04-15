@@ -192,12 +192,17 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 - merge 成功 → 继续
 - merge 冲突 → 触发阻塞：`blocked_reason: "合并依赖分支 <dep_branch> 时冲突，需人工解决"`
 
-#### 5d. 加载上下文与经验
+#### 5d. 加载上下文与三层知识
 
-1. 读取任务文件中的 `## 描述`、`## 验收标准`、`## 上下文`、`## 预判问答` 部分
-2. 读取项目经验库 `~/.tasks/projects/<name>/learnings.md`（如存在），加载与当前任务相关的历史经验
-3. 读取项目 `CLAUDE.md`（如存在），了解项目约定
-4. 综合以上信息形成执行计划
+按以下顺序加载，后加载的覆盖先加载的（更具体的优先）：
+
+1. **Tier 2 全局经验**：读取 `~/.tasks/global-learnings.md`（如存在）— 跨项目通用偏好
+2. **Tier 1 项目画像**：读取 `~/.tasks/projects/<name>/project.yaml` 的 `knowledge` 字段 — 技术栈、约定、开发命令
+3. **Tier 3 项目战术经验**：读取 `~/.tasks/projects/<name>/learnings.md`（如存在）— 具体经验
+   - 加载时，对每条被实际参考的经验，更新其 `last_referenced: <today>` （用于过期检测）
+4. **项目 CLAUDE.md**：读取项目 `CLAUDE.md`（如存在）— 项目级指令
+5. **任务文件**：读取 `## 描述`、`## 验收标准`、`## 上下文`、`## 预判问答`、`## 设计决策`
+6. 综合以上信息形成执行计划
 
 #### 5e. 执行任务（核心 — TDD + 边做边学）
 

@@ -251,6 +251,30 @@ date +"%Y-%m-%d %H"
 
 **限制**：每次晚报最多派生 3 个改进任务，避免膨胀。
 
+#### 8c-2. 知识生命周期管理
+
+对每个项目的 learnings.md 执行以下操作：
+
+**晋升到 Tier 1（project.yaml knowledge）**：
+- 扫描 learnings.md 中 `[pattern]` 和 `[style]` 类别的条目
+- 如果某条被 3+ 个任务引用（检查 `last_referenced` 频率或 `来源` 中的任务数）→ 晋升
+- 晋升方式：将内容追加到 `project.yaml` 的 `knowledge.conventions` 数组
+- 晋升后从 learnings.md 中删除该条目
+- 在日报中记录：`"晋升 Tier 1: [pattern] IPC 命名约定 → project.yaml"`
+
+**晋升到 Tier 2（global-learnings.md）**：
+- 对比所有项目的 learnings.md
+- 如果相同主题的经验出现在 2+ 个项目中 → 晋升到 `~/.tasks/global-learnings.md`
+- 晋升后从各项目 learnings.md 中删除
+- 在日报中记录：`"晋升 Tier 2: [decision] 测试必须启动 app → global-learnings.md"`
+
+**过期检测**：
+- 扫描 `last_referenced` 字段
+- 超过 30 天未引用 → 标记 `[stale]`（在条目标题后追加）
+- 已标记 `[stale]` 的条目：检查其引用的文件/函数是否仍存在（用 Bash 检查路径）
+  - 不存在 → 删除该条目，日报记录 `"过期删除: [pattern] XX（引用的文件已不存在）"`
+  - 仍存在 → 保留，重置 last_referenced
+
 #### 8d. 写入分析到日报
 
 在日报末尾追加分析部分：

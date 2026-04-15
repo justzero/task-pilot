@@ -93,12 +93,36 @@ mkdir -p ~/.tasks/projects/<name>/failed
 name: <项目名称>
 path: <项目绝对路径>
 description: <用户提供的描述>
-registered_at: <ISO-8601 时间戳，如 2026-04-14T10:30:00+08:00>
+registered_at: <ISO-8601 时间戳>
 default_branch: <默认分支>
+knowledge:
+  tech_stack: {}
+  conventions: []
+  dev_setup: {}
 ```
 
 - `registered_at` 使用当前时间，格式为 ISO-8601（带时区）
 - `path` 必须是绝对路径
+- `knowledge` 初始为空结构，task-loop 执行任务时会自动填充
+
+### 第六步 b：自动探测项目知识（Tier 1 初始化）
+
+注册时自动探测并填充 `knowledge` 字段：
+
+1. **tech_stack**：检测项目文件自动推断
+   - `package.json` → 提取 dependencies 中的框架（react/vue/electron 等）
+   - `tsconfig.json` → language: TypeScript
+   - `vitest.config.*` / `jest.config.*` → test_framework
+   - `playwright.config.*` → e2e_framework
+   - `go.mod` → language: Go
+   - `pyproject.toml` → language: Python
+
+2. **dev_setup**：从 package.json scripts 提取
+   - `scripts.dev` → dev 命令
+   - `scripts.build` → build 命令
+   - `scripts.test` → test 命令
+
+3. **conventions**：初始为空，由 task-loop 执行任务时逐步从 learnings.md 晋升填充
 
 ### 第七步：输出注册结果
 
