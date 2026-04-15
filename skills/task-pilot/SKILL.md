@@ -60,6 +60,7 @@ auto_execute_rules:
   experiment: false
 daily:
   morning_hour: 9
+  noon_hour: 13
   evening_hour: 21
 next_id: 1
 ```
