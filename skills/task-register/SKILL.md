@@ -122,7 +122,32 @@ knowledge:
    - `scripts.build` → build 命令
    - `scripts.test` → test 命令
 
-3. **conventions**：初始为空，由 task-loop 执行任务时逐步从 learnings.md 晋升填充
+3. **conventions**：初始填充从 git log 探测的项目约定；task-loop 执行任务时继续从 learnings.md 晋升填充
+
+   **3a. Commit 风格探测（register 时一次性执行）**：
+   
+   ```bash
+   git log --format="%s" -n 50 2>/dev/null
+   ```
+   
+   - 命令失败（非 git 仓库 / 无 commits）→ 跳过此步，conventions 保持 `[]`
+   - 成功：分析返回的最多 50 条 subject，判定风格：
+     
+     | 条件 | 判定 |
+     |------|------|
+     | ≥70% 匹配 `^(feat|fix|chore|refactor|test|docs|perf|ci|build|style)(\(.*\))?:` | `commit_style: "conventional"`，提取实际出现过的 types |
+     | ≥70% 有冒号分隔但不是标准 type（如 `backend: ...` `wip: ...`） | `commit_style: "colon-prefixed-custom"`，记录出现的前缀 |
+     | 其他（混杂 / 自由文本） | `commit_style: "freeform"` |
+     
+   - commit 数量 **< 5** → 样本不足，`commit_style: "insufficient-data"`（不输出 types）
+   - 写入 conventions：`[{ rule: "commit_style", value: "<风格>", types: [...] }]`
+   
+   **3b. 版本锚点探测**（如存在）：
+   - `.nvmrc` 存在 → `node_version: <file content>`
+   - `package.json` 含 `engines.node` → `node_version: <字段值>`
+   - `.python-version` / `pyproject.toml:[tool.poetry.dependencies].python` → `python_version: <值>`
+   - `go.mod` 首行 `go X.Y` → `go_version: X.Y`
+   - 都不存在 → 跳过，不记录空值
 
 ### 第七步：输出注册结果
 

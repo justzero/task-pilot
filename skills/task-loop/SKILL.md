@@ -30,11 +30,15 @@ allowed-tools:
 | **Phase 1** | 修改型任务必须做依赖影响扫描 (grep import) | step 3b |
 | **Phase 1** | UI 关键词触发 UI 设计分析 | step 4 |
 | **Phase 1** | 两维度复杂度预检（步数+放大词，排除引号） | step 5b |
+| **Phase 1** | 方案对比 2-3 个（仅 5b 预警触发；有锚点跳过） | step 5c |
 | **5d 加载** | 多 redo 块取最后一个，搜索限定在 ## 执行日志 | step 6 |
 | **5d 加载** | 主动 Nudge — top 3 相关经验写入执行日志 | step 8 |
-| **Phase 4** | code-reviewer 三级跳过：文档skip/配置安全审/源码全审 | step 9b |
+| **Phase 4** | code-reviewer 三级跳过：文档skip/配置安全审/源码全审 | step 9 |
 | **Phase 4.5** | dev server 启动最多等 60 秒 | step 14 |
-| **5f-2** | 复盘 4 问：学到什么/派生什么/做得更好/知识鲜度 | 强制检查点 |
+| **Phase 4.5** | 功能验证必须 [AC-N] 映射 + 可观测证据（防 success theater） | step 15 |
+| **Phase 2** | RED 完整性 — 新测试意外 PASS 必须诊断（实现已存在/弱断言/错 mock/D 类豁免） | step 6 |
+| **5g 报告** | Spec 一致性声明（否/是+scope/是+format，三行，括号必填） | step 1b |
+| **5f-2** | 复盘 3 问：学到什么/派生什么/知识鲜度 | 强制检查点 |
 | **5g merge** | 分支新鲜度检查（0/1-10/10+ commit） | merge 前 |
 | **5g merge** | post-merge canary (build+test)，失败自动 revert | merge 后 |
 | **5g 报告** | diff 在 checkout 前收集，空 diff 有提示文案 | step 5 |
@@ -358,20 +362,70 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 
    > 核心价值：zombie-timeout 是 2 小时后才发现任务太大。预检在 Phase 1 就给出预警。维度 B 弥补了纯数量指标的盲区（3 个 massive 步骤看似简单但实际超时）。
 
+5c. **方案对比（仅当 5b 复杂度触发预警时必做，借鉴 superpowers brainstorming）**：
+   
+   5b 任一维度命中"高复杂度"或"过大"（未 skip/阻塞）→ 本步强制执行。维度 A 和 B 都"正常"的任务 → **跳过 5c**（避免为简单任务增加负担）。
+   
+   **跳过情况**（满足任一即跳过，记录理由）：
+   1. 任务描述明确指定实现路径（含"按 X 实现"/"用 Y 方案"/"参考 Z 做法"等锚点）—— 用户已选好方案
+   2. bug-fix 类型且根因定位明确（堆栈指向具体代码位置）—— 修复点唯一
+   3. 任务是某 compiled rule 的直接应用（Phase 1 nudge 命中明确执行路径）
+   
+   **对比内容**（写入执行日志）：
+   ```
+   [<时间戳>] 方案对比（complexity 预警触发）:
+     方案 A: <一句话概要>
+       优点: <1-2 点>
+       缺点: <1-2 点>
+     方案 B: <一句话概要>
+       优点: <1-2 点>
+       缺点: <1-2 点>
+     [方案 C: ...]  # 可选，≥2 个必填
+     选择: <方案名>
+     理由: <基于任务约束/既有架构/简单性等的决策依据>
+   ```
+   
+   **最少 2 个方案**。"选择"必须明确指向其中之一（不能是"综合 A+B"）。
+   
+   **跳过格式**：
+   ```
+   [<时间戳>] 方案对比: 跳过（理由: <跳过情况编号 1/2/3 + 具体 anchor 引用>）
+   ```
+   
+   核心价值：复杂任务的默认失败模式是"走第一个想到的方案"。强制对比 2+ 方案并写下缺点，让 agent 必须直面权衡，而不是在 Phase 3 中途发现方案不可行。
+
 **Phase 2: 先写测试（RED）**
 
 5. **根据验收标准写测试**：为每条验收标准编写至少 1 个测试用例
    - 使用项目已有的测试框架和风格（从 Phase 1 探索中获得）
    - 如果项目没有测试框架，根据技术栈选择合适的：Jest/Vitest（TS/JS）、pytest（Python）、go test（Go）
    - 测试覆盖：正常路径 + 至少 1 个边界/异常路径
-6. **运行测试确认失败**：
+6. **运行测试确认失败（RED 完整性检查）**：
    ```bash
-   # 根据项目测试命令运行（从 package.json scripts 或项目约定获取）
+   # 根据项目测试命令运行
    npm test / pnpm test / pytest / go test ./...
    ```
-   - 新写的测试应该 **FAIL**（因为还没实现）
-   - 已有测试应该仍然 **PASS**（确认没有破坏环境）
-   - 如果已有测试就失败了 → 先修复环境问题再继续
+   - 已有测试应该仍然 **PASS**（确认没有破坏环境）；已有测试失败 → 先修复环境问题
+   - 新写的测试应该 **FAIL**（因为实现还没写）
+   
+   **如果新写的测试在 RED 阶段意外通过**（任一条 AC 对应的新测试 PASS）— **不得直接进入 Phase 3**，先诊断：
+   
+   | 可能原因 | 诊断动作 | 应对 |
+   |---------|---------|------|
+   | A. 实现已存在 | grep 被测符号是否已在代码库中 | 确认存在 → 任务可能已完成，move to done 并记录；不完全覆盖 → 把 AC 精化到当前未实现部分 |
+   | B. 测试断言过弱 | 检查断言是否为同义重复（expect(x).toBeDefined() 类、`expect(true).toBe(true)` 类、未用到被测符号） | 强化断言到真正触达业务行为，重跑 |
+   | C. 测试引入逻辑错 | 检查 mock/stub 是否把被测对象替换成返回固定值 | 修正 mock 只 stub 依赖，保留被测逻辑 |
+   | D. 部分 PASS 为正常 | 任务是"为已有模块补充 X 功能"，已有覆盖的 AC 本就 PASS | 仅新增 AC 对应的测试必须 FAIL；记录区分 |
+   
+   把诊断结果写入执行日志：
+   ```
+   [<时间戳>] RED 完整性: <N> 条新测试中 <M> 条意外 PASS
+     分类:
+       - <测试名>: 原因 <A|B|C|D>，<应对摘要>
+     结果: <已强化断言 | 已标记任务完成 | 已修正 mock | D 类可接受>
+   ```
+   
+   只有当**所有新增 AC 对应的测试**至少有一条 FAIL（或全部因 D 类确认可接受）→ 继续 Phase 3。否则循环此步直至 RED 清晰。
 
 **Phase 3: 实现代码（GREEN）**
 
@@ -388,25 +442,24 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 
 **Phase 4: 重构与验证（REFACTOR）**
 
-9. **代码自审**：检查自己写的代码
-   - 是否符合项目编码风格？
-   - 有没有硬编码的值应该提取为配置？
-   - 有没有重复代码可以复用已有模块？
-   - 有没有安全问题（未校验输入、SQL 注入、XSS 等）？
-9b. **独立代码审查（避免确认偏差）**：
-   先运行 `git diff <base_branch>...HEAD`，检查 diff 内容：
-   - **diff 为空**（无代码变更）→ 跳过 code review，记录 `[时间戳] code-review: diff 为空，跳过`，进入 step 10
-   - **diff 仅含纯文档文件**（.md / .txt / 图片等）→ 跳过 code review，记录 `[时间戳] code-review: 仅文档变更，跳过`，进入 step 10
-   - **diff 含配置文件但无源码**（.json / .yaml / .toml 等，无 .ts/.tsx/.js/.jsx/.py/.go/.rs）→ 仍调用 code-reviewer，但指示只关注安全和依赖变更（package.json 依赖升级、tsconfig 编译选项等可影响运行时行为）
+9. **独立代码审查（code-reviewer subagent）**：
+   先运行 `git diff <base_branch>...HEAD`，按 diff 内容三档处理：
+   - **diff 为空** → 跳过 review，记录 `[时间戳] code-review: diff 为空，跳过`，进入 step 10
+   - **diff 仅含纯文档文件**（.md / .txt / 图片等）→ 跳过 review，记录 `[时间戳] code-review: 仅文档变更，跳过`，进入 step 10
+   - **diff 含配置文件但无源码**（.json / .yaml / .toml，无 .ts/.tsx/.js/.jsx/.py/.go/.rs）→ 调用 code-reviewer，指示只关注安全和依赖变更
    - **diff 含源码变更** → 将 diff 发给 `code-reviewer` subagent 做独立审查
    
-   code-reviewer subagent 要求关注：
-   - 自审清单中列出的所有项（编码风格、硬编码、重复、安全）
-   - CSS 布局问题（box-sizing、overflow、z-index）— 如涉及前端
-   - 与项目现有代码不一致的模式
-   - subagent 发现 CRITICAL/HIGH 问题 → 必须修复后才继续
-   - subagent 发现 MEDIUM 问题 → 尽量修复
-   - subagent 发现 LOW 问题 → 记录到执行日志，不阻塞
+   code-reviewer subagent 必须检查：
+   - 编码风格（是否符合项目规范）
+   - 硬编码（应提取为配置的值）
+   - 重复代码（可复用已有模块的段落）
+   - 安全问题（未校验输入、SQL 注入、XSS、secrets 泄露）
+   - CSS 布局（box-sizing、overflow、z-index）— 前端相关
+   - 与项目现有代码风格的不一致
+   
+   处置：CRITICAL/HIGH 必须修复后继续；MEDIUM 尽量修复；LOW 记录到执行日志不阻塞。
+   
+   **为什么不先做"自审"再外审**：agent 自己刚写完代码，存在确认偏差；独立 subagent 基于 diff 而非作者视角审查，更客观。自审 + 外审双重检查在实践中只是重复同一视角，合并为一次外审足矣。
 10. **构建验证**（如项目有构建步骤）：
     ```bash
     npm run build / pnpm build / go build ./... / cargo build
@@ -424,7 +477,7 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 **Phase 4.5: 实际运行验证（CRITICAL — 不能跳过）**
 
 > 单元测试验证的是隔离后的纯逻辑，不能替代真实环境下的功能验证。
-> 验证分三层，按顺序执行：自动化测试 → 启动应用验证 → UI 视觉验证。
+> 验证分两层，按顺序执行：自动化测试 → 启动应用 + AC 级功能验证（含必要的视觉证据）。
 
 **第一层：自动化测试（优先使用项目已有的测试框架）**
 
@@ -461,66 +514,49 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
     ```
     启动后等待最多 **60 秒**检查应用是否正常运行（通过 tmux capture-pane 检查日志输出）：
     - 60 秒内看到 ready/listening/started 等信号 → 继续
-    - 60 秒无响应或出现 error → 记录 `[时间戳] 应用启动超时或出错，跳过功能验证`，直接进入 step 18 清理，不阻塞任务（自动化测试已在第一层通过）
+    - 60 秒无响应或出现 error → 记录 `[时间戳] 应用启动超时或出错，跳过功能验证`，直接进入 step 17 清理，不阻塞任务（自动化测试已在第一层通过）
 
 15. **功能验证**（对每条验收标准做真实验证）：
 
-    | 验证手段 | 适用场景 |
-    |---------|---------|
-    | 读取 dev server 日志（tmux capture-pane） | 检查后台服务是否正常运行 |
-    | curl / fetch 请求 | API 端点验证 |
-    | 检查文件系统 | 日志/配置文件是否正确生成 |
-    | computer-use 操作界面 | Electron/Web 应用的 UI 交互验证 |
+    **AC-N 映射规则（CRITICAL — 防 success theater）**：
+    
+    先列举 ## 验收标准 中的每条，按顺序编号 AC-1、AC-2、...。**每条 AC 必须有独立的验证行**，格式：`[<PASS|FAIL>][AC-N] <criterion 摘要>: <具体可观测证据>`。
+    
+    - **具体可观测证据** = 日志片段 / HTTP 状态码+响应片段 / 文件路径+行号 / 截图文件名 / 测试名+断言结果。至少能让一个第三方 reviewer 重新查证。
+    - **非法证据**（发现立即判 FAIL）：
+      - "测试通过"（未指明哪个测试、验证了什么断言）
+      - "功能正常"（无具体操作或输出）
+      - "符合预期"（无对照）
+    - 测试覆盖是独立条目（非 AC）：`[PASS][tests] <count> 个测试全部通过`，不占用 AC 编号。
+    - 如果某条 AC 只能通过代码存在来验证（如"添加 X 配置项"）→ 证据必须是 `grep` 输出或文件:行号，不是"已添加"。
 
-**第三层：UI 视觉验证（Playwright，仅当前两层无截图时）**
+    | 验证手段 | 适用场景 | 证据形式 |
+    |---------|---------|---------|
+    | 读取 dev server 日志（tmux capture-pane） | 检查后台服务是否正常运行 | 日志关键行摘录 |
+    | curl / fetch 请求 | API 端点验证 | 状态码 + 响应片段 |
+    | 检查文件系统 | 日志/配置文件是否正确生成 | 文件路径 + 内容片段 |
+    | computer-use 操作界面 | Electron/Web 应用的 UI 交互验证 | 操作序列 + 截图文件名 |
+    | grep 代码 | 纯配置/常量类 AC | 文件路径 + 行号 |
 
-16. **判断是否需要第三层**：
+> **第三层已合并入第二层**：原 Playwright 兜底流程（"仅当前两层无截图时"的条件分支）已并入 step 15 的 AC-N 证据格式——UI 任务的 AC 证据本就要求"截图文件名"或"操作序列 + 观察到的状态变化"。当 AC-N 需要视觉证据时，直接在 step 15 中用 Playwright/computer-use 产生截图即可。
 
-    - 如果第一层的 E2E 测试已经生成了 UI 截图 → **跳过第三层**
-    - 如果第二层已通过 Playwright 截取了页面快照 → **跳过第三层**
-    - 只有当任务涉及 UI 变动，且前两层都没有产出 UI 截图时 → 用 Playwright 做视觉验证：
-
-    **Playwright 视觉验证流程**：
-
-    a) 检查项目是否已安装 Playwright（`npx playwright --version`）
-       - 未安装 → `npx playwright install --with-deps chromium`
-    b) 编写临时视觉验证脚本（或使用项目已有的 E2E 测试）：
-       ```typescript
-       // e2e/visual-verify.spec.ts
-       import { test, expect } from '@playwright/test'
-       
-       test('验证 UI 变更', async ({ page }) => {
-         // 导航到目标页面/触发目标组件
-         // 截图对比
-         await expect(page).toHaveScreenshot('feedback-modal.png')
-       })
-       ```
-    c) 对于 Electron 应用：使用 `electron` 作为 Playwright 的 browserType，或通过 `--remote-debugging-port` 连接已启动的 dev 实例
-    d) 运行并检查截图：
-       ```bash
-       npx playwright test e2e/visual-verify.spec.ts --update-snapshots  # 首次生成基线
-       ```
-    e) 将截图保存到执行日志中引用的路径，供用户审查
-
-    验证内容：
-    - 截图 UI 布局是否符合设计方案
-    - 交互操作：点击按钮、填写表单、检查状态变化
-    - 不同窗口尺寸下的表现（如需要）
-
-    每条验证结果记录到执行日志：
+    每条验证结果记录到执行日志（**每条 AC 一行，证据必须具体**）：
     ```
     [<时间戳>] 实际验证:
-      - [PASS] 自动化测试: 13 个全部通过
-      - [PASS] 应用启动正常，心跳日志可见
-      - [PASS] 问题反馈按钮可点击，弹框正常弹出
-      - [FAIL] 弹框在小窗口下文本溢出 → 需修复
+      - [PASS][tests] 13 个测试全部通过（包含 Feedback.test.ts::弹框触发/关闭 2 条 AC 关联断言）
+      - [PASS][AC-1] 设置页新增"问题反馈"入口: src/renderer/Settings.tsx:42 <FeedbackEntry/> 渲染
+      - [PASS][AC-2] 点击后弹框打开: 操作日志 click(#feedback-btn) → 截图 verify-feedback-modal.png 显示 modal.visible=true
+      - [PASS][AC-3] 提交后显示成功 toast: curl POST /api/feedback → 200, UI 日志 "toast.success fired"
+      - [FAIL][AC-4] 小窗口无溢出: 截图 verify-small-window.png 显示文本超出 modal.width, 需修复
     ```
+    
+    **完整性检查**：验证日志行中 `[AC-N]` 编号必须覆盖 `## 验收标准` 的每一条。缺失任一条 → 视为 FAIL。
 
-17. **验证失败处理**：
+16. **验证失败处理**：
     - 任何一层有 FAIL → 回到 Phase 3 修复 → 重新跑 Phase 4 + 4.5
-    - 三层全 PASS → 继续 Phase 5
+    - 两层全 PASS → 继续 Phase 5
 
-18. **清理验证环境**：
+17. **清理验证环境**：
     ```bash
     tmux kill-session -t task-verify 2>/dev/null
     ```
@@ -724,17 +760,7 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
 → 有 → 创建派生任务（遵循派生规则：auto/pending/waiting 分类）
 → 无 → 在执行日志记录：`[<时间戳>] 派生检查：无需派生`
 
-**问题 3: 如果这个任务再做一次，有什么可以做得更好的？**
-
-反思执行过程本身（不是代码质量）：
-- 任务描述是否足够清晰？
-- 验收标准是否合理？
-- 有没有浪费时间在错误方向上？
-
-→ 有 → 写入 learnings.md 作为 `pitfall` 或 `pattern`
-→ 无 → 跳过（此问题可选）
-
-**问题 4: 本次执行是否推翻或修正了已有经验？**
+**问题 3: 本次执行是否推翻或修正了已有经验？**
 
 对照 5d 加载的 learnings（特别是 nudge 命中的条目），检查：
 - 有没有 learning 在本次执行中被证明是**错误的**？（如"设置页用 index.tsx"但发现已迁移到新路径）
@@ -795,6 +821,40 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
      - 类型检查: 通过
      - Commit: <commit-hash> <commit-message>
    ```
+
+1b. **Spec 一致性声明（防范围漂移）**：
+   
+   在追加验证摘要后立即追加"spec 变更声明"。用 `git log --follow --format=%H <task file>` 取第一条（创建 commit），用 `git show <create-commit>:<path>` 对比以下字段是否变化：
+   - frontmatter 的 `title`、`type`
+   - `## 描述` section 内容
+   - `## 验收标准` section 的条目（新增/删除/修改的 AC 数）
+   
+   输出固定格式（**三行全部必填，每行必须以"否" 或 "是" 开头**）：
+   ```
+   [<时间戳>] Spec 一致性声明:
+     - title/type 变更: 否 | 是 (scope: 原"<>"→新"<>"；理由: <>) | 是 (format: <typo/大小写/顺序/空格/标点>)
+     - 描述变更: 否 | 是 (scope: 变更概要: <>；理由: <>) | 是 (format: <typo/大小写/空格/标点>)
+     - AC 变更: 否 | 是 (scope: +N/-M 新增"<>" 删除"<>"；理由: <>) | 是 (format: +0/-0 <顺序/编号/标点>)
+   ```
+   
+   **决策流程（两步）**：
+   
+   1. **git diff 有行变化？**
+      - 否 → 写"否"
+      - 是 → 进入第 2 步
+   
+   2. **变化是否改变实现决策？**（自问：只读新版，会不会做出与旧版不同的实现？）
+      - 会 → `是 (scope: ...)` + 必填理由
+      - 不会 → `是 (format: ...)` + 必填变更类型（typo/大小写/顺序/空格/标点）
+   
+   不包括 `## 执行日志`、`## 设计决策`、`## 上下文` 的追加（这三者在执行中本就应追加/细化）。
+   
+   **禁止含糊**（出现即违规）：
+   - "部分变更"、"轻微调整"、"按需更新"（无具体信息）
+   - 只写"否"或只写"是"而无括号内容
+   - "否 (format:...)" 或 "是 (no-change)"（自相矛盾的混合）
+   
+   核心价值：scope creep 通常在完成时被掩盖（完成报告只讲产出，不讲"任务本身被偷偷改过"）。强制声明创造纸质证据。scope 与 format 分档避免"行 diff vs 语义变化"的歧义陷阱。
 
 2. **判定是否自动 merge**（按任务类型和规模决定）：
 

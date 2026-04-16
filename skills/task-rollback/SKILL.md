@@ -139,6 +139,23 @@ allowed-tools:
    - 告知用户回滚无法自动完成，需要手动介入处理。
    - **立即停止**，不再执行后续步骤。
 
+6. **Post-revert canary（借鉴 exp-046 merge-canary 对称逻辑）**：
+   revert 成功后，在默认分支上立即跑构建和测试，确认 revert 本身没引入新问题：
+   ```bash
+   # 构建检查（如项目有构建步骤）
+   npm run build / pnpm build / go build ./... 2>&1
+   # 测试检查（如项目有测试框架）
+   npm test / pnpm test / pytest / go test ./... 2>&1
+   ```
+   
+   | 结果 | 动作 |
+   |------|------|
+   | 两者均 PASS 或项目无 build/test 脚本 | 记录 `[时间戳] post-revert canary: build ✓, test ✓`（或 `N/A`），继续第七步 C |
+   | 至少一项 FAIL | 记录警告 `[时间戳] post-revert canary 失败: <build or test 的关键错误摘要>`，**仍继续**（用户已确认要回滚，其他 commit 依赖被回滚代码是更大问题，需用户手动介入）。在任务文件末尾追加 `post_revert_canary: failed` 和失败摘要。**不**尝试撤销 revert（撤销 revert 的 revert 会让历史极难阅读）|
+   | build/test 命令不存在 | 记录 `[时间戳] post-revert canary: 跳过（项目无构建/测试脚本）` |
+   
+   核心价值：revert 可能让主干状态变坏（被回滚的 commit 之后有其他 commit 依赖它）。canary 至少让用户**知道**出了问题，不要让静默的坏状态进入下一次部署。
+
 ### 第七步 C：收集回滚原因
 
 1. 如果用户在命令中提供了原因 → 使用该原因

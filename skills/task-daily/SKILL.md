@@ -332,10 +332,41 @@ date +"%Y-%m-%d %H"
 - 在日报中记录：`"晋升 Tier 1: [pattern] IPC 命名约定 → project.yaml"`
 
 **晋升到 Tier 2（global-learnings.md）**：
-- 对比所有项目的 learnings.md
-- 如果相同主题的经验出现在 2+ 个项目中 → 晋升到 `~/.tasks/global-learnings.md`
-- 晋升后从各项目 learnings.md 中删除
-- 在日报中记录：`"晋升 Tier 2: [decision] 测试必须启动 app → global-learnings.md"`
+
+**类别过滤**（只有以下类别考虑晋升，其他类别本身就是项目特定的）：
+- 可晋升：`[pitfall]`, `[decision]`, `[feedback]`, `[compiled]`
+- 不晋升：`[pattern]`（项目代码约定）、`[style]`（项目风格偏好）
+
+**"相同主题"判定（三项全满足）**：
+1. **类别相同**：上述可晋升类别中的同一种
+2. **关键词重叠**：标题+详情字段中，剔除停用词后，≥3 个非停用词共现
+3. **无项目特定锚点**：条目内容**不得**包含以下之一：
+   - 项目名（在 `~/.tasks/projects/` 下出现的目录名）
+   - 具体文件路径（`src/...`、`app/...`、`lib/...` 等）
+   - 项目独有的模块/函数/类名（如 `IPCBridge`、`useSubtitle`）
+   - 项目特有的命令（如 `npm run dev:subtitle`）
+
+任一项命中 → 仍是项目特定，不晋升。
+
+**晋升操作**：
+1. 从 2+ 项目中选取**最具体且通用**的一条作为主文本（或合并）
+2. 写入 `global-learnings.md`：
+   ```markdown
+   ### [<类别>] <规则摘要>
+   - **来源**: <project1> #<id1>, <project2> #<id2>, ...
+   - **日期**: <首次出现日期> — <最新合并日期>
+   - **详情**: <合并后的通用描述>
+   - **应用场景**: <跨项目适用的典型情形>
+   ```
+3. 原各项目 learnings.md 的对应条目**保留但追加标记**：`- **promoted_to**: global-learnings.md (<日期>)`
+   - 不删除（保留时间线证据，gbrain 原则）
+   - task-loop 5d 加载时，遇到 `promoted_to` 标记 → 不重复读项目条目（已由 Tier 2 覆盖）
+4. 日报记录：`"晋升 Tier 2: [decision] <规则摘要> ← <project1>, <project2>"`
+
+**排除测试示例**（不晋升）：
+- "[pattern] IPC handler 命名用 camelCase" — [pattern] 类别直接排除
+- "[pitfall] src/electron/main/window.ts 中不能用 nodeIntegration" — 含具体路径，排除
+- "[decision] subtitle-desktop 统一用 Vitest" — 含项目名，排除
 
 **过期检测**：
 - 扫描 `last_referenced` 字段
