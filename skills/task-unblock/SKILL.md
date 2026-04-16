@@ -102,7 +102,28 @@ Q1: <问题内容>
    - **counterfactual**: 如果用户没有回复，任务会一直阻塞
    ```
 
-3. 用 Edit 更新 frontmatter：
+3. **写入项目经验库（learnings.md）**：
+
+   > 用户的决策回答不仅解决当前阻塞，还应影响未来同类任务。
+   > 通过 learnings.md → nudge 机制，未来任务在 Phase 1 就能获得此决策。
+
+   对用户回答做判断：
+   - 如果回答包含**技术决策**（选了 A 方案 / 偏好 X 方式）→ 写入 `[decision]`
+   - 如果回答包含**事实信息**（API 地址 / 配置值 / 业务规则）→ 写入 `[pattern]`
+   - 如果回答是纯操作指令（"继续" / "跳过"）→ 不写入（无泛化价值）
+
+   写入格式：
+   ```markdown
+   ### [decision] 用户决策: <一句话总结>
+   - **来源**: 任务 #<id> 阻塞回复 — <YYYY-MM-DD>
+   - **日期**: <YYYY-MM-DD>
+   - **详情**: 问题: <blocked_reason>。决策: <用户回答>
+   - **应用场景**: <同类场景应采用此决策>
+   ```
+
+   写入后执行编译检查（与 task-loop 5f-2、task-learn、task-reject 对齐）。
+
+4. 用 Edit 更新 frontmatter：
    - `status: "blocked"` → `status: "active"`
    - 清除 `blocked_at`（设为空）
    - 清除 `blocked_reason`（设为空）

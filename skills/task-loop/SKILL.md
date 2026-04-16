@@ -23,6 +23,25 @@ allowed-tools:
 > 这是 task-pilot 系统最核心的 skill。在项目目录内启动后，通过 ScheduleWakeup
 > 周期性轮询任务队列，自动（或提示审批后）执行任务，并管理任务从 queue → active → done/failed 的完整生命周期。
 
+## 关键规则速查（CRITICAL — 执行时随时参考）
+
+| 阶段 | 规则 | 详见 |
+|------|------|------|
+| **Phase 1** | 修改型任务必须做依赖影响扫描 (grep import) | step 3b |
+| **Phase 1** | UI 关键词触发 UI 设计分析 | step 4 |
+| **Phase 1** | 两维度复杂度预检（步数+放大词，排除引号） | step 5b |
+| **5d 加载** | 多 redo 块取最后一个，搜索限定在 ## 执行日志 | step 6 |
+| **5d 加载** | 主动 Nudge — top 3 相关经验写入执行日志 | step 8 |
+| **Phase 4** | code-reviewer 三级跳过：文档skip/配置安全审/源码全审 | step 9b |
+| **Phase 4.5** | dev server 启动最多等 60 秒 | step 14 |
+| **5f-2** | 复盘 4 问：学到什么/派生什么/做得更好/知识鲜度 | 强制检查点 |
+| **5g merge** | 分支新鲜度检查（0/1-10/10+ commit） | merge 前 |
+| **5g merge** | post-merge canary (build+test)，失败自动 revert | merge 后 |
+| **5g 报告** | diff 在 checkout 前收集，空 diff 有提示文案 | step 5 |
+| **5g 报告** | 耗时含阻塞声明 | step 7 |
+| **5h 失败** | 日志记录 Phase 编号（Phase <N>） | step 1 |
+| **派生** | 深度限制 3 层，链中断用已知深度 | 派生规则 8 |
+
 ## 前置条件
 
 1. `~/.tasks/` 目录已初始化（通过 `/task-pilot` 完成）。
@@ -60,7 +79,9 @@ ls ~/.tasks/projects/<name>/active/*.md 2>/dev/null
 
 #### 情况 A：active/ 有文件
 
-读取该任务文件的 frontmatter，检查 `started_at` 字段：
+读取该任务文件的 frontmatter，检查 `status` 和 `started_at` 字段：
+
+**首先检查 status**：如果 `status: "blocked"` → 这是等待用户回复的合法阻塞任务，**跳过僵尸检测**，直接进入第四步处理。blocked 任务可能在 active/ 中待数天，这是正常的。
 
 0. 如果 `started_at` 为空或无法解析为有效时间戳，视为僵尸任务（可能由崩溃的 session 遗留）。直接将该文件从 `active/` 移至 `failed/`，更新 frontmatter `status: "failed"`、`result: "zombie-timeout"`、`completed_at: "<当前 ISO 8601 时间戳>"`，并在执行日志中记录：`[<时间戳>] started_at 为空或无法解析，判定为崩溃遗留僵尸任务，移至 failed/`。然后继续执行后续步骤（检查队列）。
 1. 计算 `started_at` 距离当前时间的差值。
@@ -150,6 +171,19 @@ mv ~/.tasks/projects/<name>/queue/<task>.md ~/.tasks/projects/<name>/active/<tas
 - `status: "active"`
 - `started_at: "<当前 ISO 8601 时间戳>"`
 
+#### 5b-2. 任务文件结构验证（fail-fast 门禁）
+
+在创建分支之前，验证任务文件的完整性。不完整的任务浪费执行上下文：
+
+1. **YAML frontmatter**：`id`、`title`、`type`、`status` 字段必须存在且非空
+2. **## 描述**：section 必须存在且内容非空（不含 `<placeholder>` 或纯空白）
+3. **## 验收标准**：section 必须存在且至少有 1 条 `- ` 开头的条目
+
+任一条不满足 → 任务文件回到 `queue/`（mv active/ → queue/），恢复 status 为 queued，清空 started_at，在执行日志记录：`[时间戳] 任务文件结构不完整（缺少: <具体缺失项>），放回队列`。跳到第六步（60 秒间隔）。
+
+> 来源于 "测试框架缺失应事前拦截" 和 "条件分支导致正常路径被跳过" 两条经验的泛化：
+> 所有前置条件都应在开始执行前校验，而不是执行到一半才发现缺失。
+
 #### 5c. 创建任务分支
 
 首先检查工作区是否干净：
@@ -202,7 +236,25 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
    - 加载时，对每条被实际参考的经验，更新其 `last_referenced: <today>` （用于过期检测）
 4. **项目 CLAUDE.md**：读取项目 `CLAUDE.md`（如存在）— 项目级指令
 5. **任务文件**：读取 `## 描述`、`## 验收标准`、`## 上下文`、`## 预判问答`、`## 设计决策`
-6. 综合以上信息形成执行计划
+6. **重做上下文**（如有）：在 `## 执行日志` section 内检查是否包含 `--- Redo at` 标记
+   - **搜索范围**：仅限 `## 执行日志` section（从 `## 执行日志` 到下一个 `##` 或文件末尾），不扫描 `## 描述` 等其他 section
+   - **多次重做**：如果存在多个 `--- Redo at` 块，取**最后一个**（最近一次重做的上下文最相关）
+   - 存在 → 这是一个重做任务。读取最后一个 redo 块下方的 `上次结果`、`上次失败原因`、`重做策略` 行
+   - 将失败原因和重做策略作为**最高优先级约束**纳入执行计划 — 必须针对上次失败点做出不同选择
+   - 在执行日志记录：`[时间戳] 检测到重做任务（第 N 次），上次失败原因: <原因>，策略: <策略>`
+   - 不存在 → 跳过（首次执行的任务）
+7. 综合以上信息形成执行计划
+
+8. **主动 Nudge（hermes 机制）**：从已加载的 learnings 中，筛选与当前任务最相关的 `[pitfall]` 和 `[feedback]` 条目（按关键词匹配任务的 title + description + type）。取 top 3 条，以 **⚠ NUDGE** 格式写入执行日志：
+   ```
+   [时间戳] ⚠ NUDGE（基于项目经验库）:
+     1. [pitfall] 桌面版设置页用 index.tsx 而非 more.tsx — 关联: 任务涉及设置页
+     2. [feedback] 功能测试必须启动真实 app 验证 — 关联: 任务涉及 UI
+     3. [compiled] 验证策略必须覆盖多层 — 关联: 任务类型为 feature
+   ```
+   - Nudge 条目在 Phase 4 自审时作为**必检清单**（不是可选参考）
+   - `[compiled]` 条目优先于未编译的单条经验
+   - 无匹配条目 → 跳过 nudge，记录 `[时间戳] Nudge: 无相关经验`
 
 #### 5e. 执行任务（核心 — TDD + 边做边学）
 
@@ -236,6 +288,21 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
    e) 跳到第六步（60 秒间隔）— 下次 tick 会先执行 high 优先级的测试框架任务，完成后再回到当前任务
 
 3. **探索相关代码**：基于任务描述中的关键词，搜索并阅读相关模块代码 — **同时观察编码模式并记录到 learnings.md**
+
+3b. **依赖影响扫描**（修改型任务必做）：
+   如果任务涉及修改已有代码（bug-fix / self-iteration / 修改型 feature），对每个计划修改的文件/函数：
+   ```bash
+   # 查找所有 import/require 该模块的文件
+   grep -r "import.*from.*<module>" src/ --include="*.ts" --include="*.tsx" -l
+   grep -r "require.*<module>" src/ --include="*.js" -l
+   ```
+   - 记录依赖方列表到执行日志：`[时间戳] 依赖影响: <module> 被 N 个文件引用: <列表>`
+   - 如果修改涉及 export 名称变更 / 函数签名变更 / 接口变更 → 所有依赖方必须在执行计划中列为需更新项
+   - 在 Phase 3 实现时，**同步更新所有依赖方**，不留"下次再改"
+
+   > 来源: exp-015 canary 场景 — 重构 export 未更新外部消费方导致 merge 后 build 失败。
+   > 防线前移：在 Phase 1 就识别影响范围，而非在 Phase 4.5/canary 才发现。
+
 4. **UI 设计分析**（仅当任务涉及 UI 变动时）：
 
    **检测信号**：任务描述或标题中包含以下关键词之一：UI、弹框、弹窗、modal、按钮、button、页面、布局、样式、style、CSS、设计、dialog、表单、form、菜单、图标
@@ -256,6 +323,40 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
    - e) 如果任务文件有 `## 设计决策` 且某项标注"交给 agent"→ 在此步骤做出决策并记录
 
 5. **制定执行计划**：基于探索结果，将任务拆解为 3-8 个子步骤，每步有明确的产出物
+
+5a. **可执行性判断**（Phase 1 探索后的最后检查）：
+   如果探索阶段发现以下情况，**defer 该任务**（放回 queue 而非阻塞）：
+   - 外部依赖未就绪（API 未上线、设计稿未完成、第三方服务不可用）
+   - 前置任务的代码虽已 merge 但效果需要观察（需要等数据积累）
+   - 项目环境有临时问题（CI 挂了、构建环境坏了）但不是本任务造成的
+   
+   **defer 操作**：
+   1. 检查执行日志中已有的 `延期:` 记录数量（`defer_count`）
+   2. 在执行日志追加 `[时间戳] 延期(第<defer_count+1>次): <原因>，放回队列`
+   3. 根据 defer_count 决定处理方式：
+      - **第 1-2 次**：将任务从 active/ 移回 queue/，恢复 status 为 queued，清空 started_at
+      - **第 3 次**：将 status 改为 `waiting`，`waiting_for` 设为延期原因。waiting 状态的任务不会被 loop 自动拉取，需用户通过 `/task-approve` 手动激活（确认外部条件已就绪）
+   4. 如果 queue/ 中有其他任务 → 跳到第六步（60 秒间隔）
+   5. 如果 queue/ 为空 → 跳到第六步（270 秒间隔）
+   
+   > 与 blocked 的区别：blocked 是有具体问题需要用户回答，defer 是客观条件不满足但不需要用户操作。
+   > 与 failed 的区别：failed 是执行出错，defer 是主动判断不适合现在执行。
+
+5b. **复杂度预检（防超时）**：计划制定后，快速评估执行风险。两个维度同时检查：
+
+   **维度 A — 数量指标**（步骤数 + 文件数）：
+   - **正常**：≤8 步且 ≤10 文件 → 继续
+   - **高复杂度**：>8 步或 >10 文件 → 记录 `[时间戳] ⚠ 复杂度预警: <N>步/<M>文件`，继续执行但聚焦核心路径
+   - **过大**：>15 步或 >20 文件 → 阻塞，`blocked_reason: "任务范围过大（<N>步/<M>文件），建议拆分"`
+
+   **维度 B — 范围放大词检测**（防止"少步骤但每步巨大"的隐性超时）：
+   - 扫描每个子步骤的描述，检查是否含范围放大词：`整个`、`全面`、`所有`、`重写`、`整套`、`完整重构`
+   - **排除引号内文本**：引号（`'...'` 或 `"..."`）内的放大词不计入（可能是用户反馈原文引用，非步骤本身的范围）
+   - 含放大词的步骤 ≥2 个 → 视为高复杂度（等同维度 A 的高复杂度），记录预警
+   - 含放大词的步骤 ≥3 个 → 视为过大任务（等同维度 A 的过大），触发阻塞
+   - 含放大词 1 个且维度 A 正常 → 不升级，但在日志记录 `[时间戳] 注意: 步骤 "<步骤名>" 范围较大`
+
+   > 核心价值：zombie-timeout 是 2 小时后才发现任务太大。预检在 Phase 1 就给出预警。维度 B 弥补了纯数量指标的盲区（3 个 massive 步骤看似简单但实际超时）。
 
 **Phase 2: 先写测试（RED）**
 
@@ -292,6 +393,20 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
    - 有没有硬编码的值应该提取为配置？
    - 有没有重复代码可以复用已有模块？
    - 有没有安全问题（未校验输入、SQL 注入、XSS 等）？
+9b. **独立代码审查（避免确认偏差）**：
+   先运行 `git diff <base_branch>...HEAD`，检查 diff 内容：
+   - **diff 为空**（无代码变更）→ 跳过 code review，记录 `[时间戳] code-review: diff 为空，跳过`，进入 step 10
+   - **diff 仅含纯文档文件**（.md / .txt / 图片等）→ 跳过 code review，记录 `[时间戳] code-review: 仅文档变更，跳过`，进入 step 10
+   - **diff 含配置文件但无源码**（.json / .yaml / .toml 等，无 .ts/.tsx/.js/.jsx/.py/.go/.rs）→ 仍调用 code-reviewer，但指示只关注安全和依赖变更（package.json 依赖升级、tsconfig 编译选项等可影响运行时行为）
+   - **diff 含源码变更** → 将 diff 发给 `code-reviewer` subagent 做独立审查
+   
+   code-reviewer subagent 要求关注：
+   - 自审清单中列出的所有项（编码风格、硬编码、重复、安全）
+   - CSS 布局问题（box-sizing、overflow、z-index）— 如涉及前端
+   - 与项目现有代码不一致的模式
+   - subagent 发现 CRITICAL/HIGH 问题 → 必须修复后才继续
+   - subagent 发现 MEDIUM 问题 → 尽量修复
+   - subagent 发现 LOW 问题 → 记录到执行日志，不阻塞
 10. **构建验证**（如项目有构建步骤）：
     ```bash
     npm run build / pnpm build / go build ./... / cargo build
@@ -344,6 +459,9 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
     ```bash
     tmux new-session -d -s task-verify "<启动命令>"
     ```
+    启动后等待最多 **60 秒**检查应用是否正常运行（通过 tmux capture-pane 检查日志输出）：
+    - 60 秒内看到 ready/listening/started 等信号 → 继续
+    - 60 秒无响应或出现 error → 记录 `[时间戳] 应用启动超时或出错，跳过功能验证`，直接进入 step 18 清理，不阻塞任务（自动化测试已在第一层通过）
 
 15. **功能验证**（对每条验收标准做真实验证）：
 
@@ -457,6 +575,8 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 5. 在当前任务的执行日志中记录：`[<时间戳>] 自动派生任务 #<new_id>: <title> [auto/pending]`
 6. **每个任务最多派生 3 个子任务**（防止膨胀），超过的记录到 learnings.md 待人工决定
 7. 不阻塞当前任务 — 派生完继续执行当前任务
+8. **派生深度限制**：检查当前任务的 `derived_from` 链（递归查找 parent 任务的 `derived_from`），如果链深度已达 3 层 → 不再自动派生，改为在执行日志记录 `[时间戳] 派生深度已达上限（3层），跳过自动派生，建议用户手动评估后续任务` 并继续执行。这防止 A→B→C→D→... 的无限派生链消耗队列。
+   - **链查找中断处理**：递归查找 `derived_from` 时，如果 parent 任务文件不存在（已归档/删除）→ 在该节点停止查找，用已知的链长度判断。记录 `[时间戳] 派生链查找: parent #<id> 文件不存在，已知深度=<N>`。不因 parent 缺失而阻塞派生。
 
 **派生任务分两类 — 按是否涉及修改已有业务逻辑判定**：
 
@@ -523,13 +643,20 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
    - `status: "blocked"`
    - `blocked_at: "<当前 ISO 8601 时间戳>"`
    - `blocked_reason: "<简明描述阻塞原因>"`
-3. 在任务文件末尾追加 `## 待回答问题` 部分，列出具体问题（每个问题编号）：
+3. 在任务文件末尾追加 `## 待回答问题` 部分。**每个问题必须提供结构化选项**（减少用户认知负担）：
    ```markdown
    ## 待回答问题
 
-   **Q1**: <具体问题描述，给出选项或需要的信息>
-   **Q2**: <如有多个问题>
+   **Q1**: <具体问题描述>
+     A) <推荐选项>（推荐 — 原因）
+     B) <备选选项>
+     C) <另一个选项或"其他（请说明）">
+   
+   **Q2**: <如有多个问题，同样格式>
    ```
+   > 开放式问题（"你觉得应该怎么做？"）会增加用户回复的成本。
+   > 提供选项 + 推荐 = 用户只需确认或选择，大幅降低阻塞时间。
+   > 如果无法生成有意义的选项（纯信息缺失如"API 密钥是什么？"），可以不加选项。
 4. **通知用户**（按优先级尝试）：
    - 首选：通过 lark-cli 发消息（如果 lark-im skill 可用）：
      ```bash
@@ -607,6 +734,17 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
 → 有 → 写入 learnings.md 作为 `pitfall` 或 `pattern`
 → 无 → 跳过（此问题可选）
 
+**问题 4: 本次执行是否推翻或修正了已有经验？**
+
+对照 5d 加载的 learnings（特别是 nudge 命中的条目），检查：
+- 有没有 learning 在本次执行中被证明是**错误的**？（如"设置页用 index.tsx"但发现已迁移到新路径）
+- 有没有 learning 需要**更新**？（如"用 flexbox 布局"但项目已切换到 grid）
+- 有没有 [compiled] 规则过于笼统，需要**加限定条件**？
+
+→ 发现过时 → 在该 learning 末尾追加 `- **已过时**: <YYYY-MM-DD> <原因>`，不删除原文（保留时间线证据）
+→ 需要修正 → 直接编辑该 learning 的 **详情** 和 **应用场景**，并追加 `- **修正于**: <YYYY-MM-DD> 由任务 #<id> 修正`
+→ 无需更新 → 在执行日志记录 `[时间戳] 知识检查：已有经验仍然有效`
+
 **写入格式**：
 
 ```markdown
@@ -618,6 +756,24 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
 ```
 
 > 经验库是项目级的（`~/.tasks/projects/<name>/learnings.md`），task-add 创建任务时自动读取并注入上下文。
+
+**写入后编译检查（gbrain compiled truth 机制）**：
+
+每次写入新 learning 后，用 Grep 检查 learnings.md 中是否有 2+ 条相关经验（关键词重叠或同一模块/同一类型）。如果发现重复模式：
+
+1. 在 learnings.md 顶部（`# <项目名> 项目经验库` 之后）追加 `[compiled]` 规则：
+   ```markdown
+   ### [compiled] <一句话通用规则>
+   - **来源**: 合并自 #<id1>, #<id2>, ...
+   - **日期**: <编译日期>
+   - **详情**: <提炼后的通用规则，不是简单拼接而是归纳抽象>
+   - **应用场景**: <统一的应用条件>
+   ```
+2. 在被合并的原始条目末尾追加 `- **compiled_into**: "<compiled 规则标题>"`
+3. 5d 加载 learnings.md 时，`[compiled]` 条目优先级高于未编译的单条经验（compiled = 已验证的通用规则）
+
+> compiled truth 是当前最佳理解（可被新证据覆写），原始条目是时间线证据（不删除）。
+> 借鉴 gbrain 的双层模型：编译层给出答案，时间线层提供证据。
 
 #### 5g. 执行成功
 
@@ -659,11 +815,51 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
    - 否则 → 大改动
 
    **自动 merge 流程**：
+   
+   **merge 前分支新鲜度检查**：
+   ```bash
+   git fetch origin <base_branch> 2>/dev/null
+   ```
+   - fetch 失败（无网络等）→ 记录 `[时间戳] git fetch 失败，使用本地缓存的 origin/<base_branch> 继续`，不阻塞（使用本地已有的 remote ref）
+   ```bash
+   git rev-list --count task/<id>-<slug>..origin/<base_branch>
+   ```
+   - 0 个 commit → base 未变动，直接 merge
+   - 1-10 个 commit → base 有少量更新，先 `git merge origin/<base_branch>` 到 task 分支（同步最新代码），如有冲突→留分支等人工处理
+   - >10 个 commit → base 大幅变动，记录 `[时间戳] base 分支已前进 <N> 个 commit，建议 rebase 后再合并`，留分支等审查（不自动 merge）
+   
+   **新鲜度检查通过后**：
    ```bash
    git checkout <base_branch>
    git merge task/<id>-<slug> --no-ff -m "merge: task #<id> <title>"
    ```
-   - merge 成功 → 删除任务分支 `git branch -d task/<id>-<slug>`
+   - merge 成功 → **post-merge 健康检查（canary，借鉴 gstack）**：
+     合并后立即在 base branch 上运行构建和测试，确认合并未引入回归：
+     ```bash
+     # 构建检查（如项目有构建步骤）
+     npm run build / pnpm build / go build ./... 2>&1
+     # 测试检查（如项目有测试框架）
+     npm test / pnpm test / pytest / go test ./... 2>&1
+     ```
+     - 全部通过 → 在执行日志记录 `[时间戳] post-merge canary: build ✓, test ✓`，继续清理分支
+     - 构建或测试失败 → **自动 revert merge**：
+       ```bash
+       git revert HEAD --no-edit  # revert 刚才的 merge commit
+       ```
+       在执行日志记录 `[时间戳] post-merge canary FAILED: <失败原因>，已 revert merge`
+       任务留在 active/，status 改为 blocked，blocked_reason: "auto-merge 后 canary 失败: <具体错误>"
+       跳到第六步（270 秒间隔）
+     
+     继续清理所有已合入基线的 task 分支（不仅是当前任务分支）：
+     ```bash
+     # 清理当前任务分支
+     git branch -d task/<id>-<slug>
+     # 清理通过依赖链（5c-2）间接合入的分支
+     for branch in $(git branch --merged <base_branch> --list "task/*"); do
+       git branch -d "$branch" 2>/dev/null
+     done
+     ```
+     在执行日志记录清理的分支列表。
    - merge 冲突 → 放弃 merge（`git merge --abort`），留分支等人工处理，在执行日志记录冲突
 
    **不自动 merge 的情况**（留分支）：
@@ -678,20 +874,34 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
    - `result: "success"`
    - `completed_at: "<当前 ISO 8601 时间戳>"`
    - `branch: "task/<id>-<slug>"`（如已 merge 则追加 `merged: true`）
-5. 切换回默认分支：
+5. **在切换分支前**收集变更摘要（避免 checkout 后 HEAD 指向错误分支）：
+   ```bash
+   # 仍在 task 分支上运行，确保 diff 引用正确
+   git diff --stat <base_branch>...HEAD
+   ```
+   将输出存为 `diff_summary` 变量。
+   - 如果 diff 为空（0 文件变更）→ `diff_summary` 设为 `"无代码变更（可能为配置/环境/数据库迁移等非文件操作）"`
+6. 切换回默认分支：
    ```bash
    git checkout <default_branch>
    ```
-6. 输出完成报告：
+7. 输出完成报告（含变更摘要）：
    ```
    任务 #<id> 执行成功。
      分支:    task/<id>-<slug>
+     耗时:    <completed_at - started_at，格式如 "25分钟" 或 "1小时12分钟">（如任务曾被 blocked，注明"含阻塞等待 Xh Ym"）
      新增测试: N 个
      验收标准: X/Y 已覆盖
      Commits: N 个
      已合并:  是/否（原因）
      状态:    done
+   
+   变更摘要:
+     <diff_summary 的内容>
+     共 N 个文件变更，+X/-Y 行
    ```
+   - 如果变更文件 >15 个 → 只列前 15 个并注明 `...及其余 M 个文件`
+   - 变更摘要同时写入执行日志（供 task-audit 和 task-daily 引用）
 
 #### 5g-1b. 用户验收拒绝处理
 
@@ -739,10 +949,13 @@ experiment 任务不同于其他类型 — 它的目标是**验证一个假设**
 
 如果任务执行过程中发生错误：
 
-1. 在执行日志中记录错误信息：
+1. 在执行日志中记录错误信息，**包含失败所在的 Phase**：
    ```
-   [<时间戳>] 执行失败：<错误描述>
+   [<时间戳>] 执行失败（Phase <N>）：<错误描述>
    ```
+   Phase 编号：1=探索规划, 2=写测试, 3=实现, 4=重构验证, 4.5=实际运行验证, 5=提交
+   > 核心价值：task-redo 加载此信息后，可指导重做 agent 从失败 Phase 之前开始（而非每次从 Phase 1 重来）。
+   > 例：Phase 4 失败 → 重做时 Phase 1-3 的代码还在分支上，只需从 Phase 4 继续。
 2. 清理工作区（保留分支以便调试）：
    ```bash
    git checkout -- . || git stash

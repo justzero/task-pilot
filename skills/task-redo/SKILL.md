@@ -58,6 +58,28 @@ allowed-tools:
    - `branch`: 清空为 `""`
    - `auto_execute`: 重置为该任务类型在 `config.yaml` `auto_execute_rules` 中的默认值
 
+### 第三步 b：提取失败上下文 + 分类失败类型
+
+在重置 frontmatter 前，从任务文件中提取上次失败的关键信息，并分类失败类型以生成针对性的重做指导：
+
+1. 读取 `result` 字段，提取 `failure_context`：
+   - `"failed"` → 从执行日志中提取最后一条 `执行失败：` 记录；如果执行日志中无 `执行失败：` 条目 → failure_context 设为"执行日志中无失败记录，请人工审查"
+   - `"rejected"` → 读取 `rejected_reason` 字段
+   - `"zombie-timeout"` → 原因固定为"任务超时（僵尸检测）"
+   - **其他值**（未识别的 result）→ failure_context 设为"未识别的 result 类型: <result 值>，请人工审查执行日志"
+
+2. 分类 `failure_type`（决定重做策略）：
+   | result | failure_type | 重做策略 |
+   |--------|-------------|---------|
+   | `"rejected"` | `approach` | 上次方案被用户否定，必须用不同的方案重新实现，不能在原方案上微调 |
+   | `"failed"` 且日志含 build/compile/type error | `technical` | 技术问题（构建/类型错误），方案本身可能没问题，优先修复技术问题再继续 |
+   | `"failed"` 且日志含 test failure | `test` | 测试未通过，检查是实现有 bug 还是测试本身有问题，针对性修复 |
+   | `"failed"` 其他 | `unknown` | 原因不明，审查执行日志后再决定策略 |
+   | `"zombie-timeout"` | `scope` | 任务可能过大导致超时，考虑在执行计划中精简范围或拆分子步骤 |
+   | 其他未识别值 | `unknown` | 原因不明（result 类型未识别），审查执行日志后再决定策略 |
+
+3. 记录 `failure_context` 和 `failure_type`，用于第四步注入
+
 ### 第四步：追加重做记录到执行日志
 
 1. 检查文件中是否存在 `## 执行日志` 部分。如果不存在，先在文件末尾追加：
@@ -66,13 +88,15 @@ allowed-tools:
    ## 执行日志
    ```
 
-2. 在 `## 执行日志` 部分末尾追加一行：
+2. 在 `## 执行日志` 部分末尾追加重做上下文块（注意行根据 failure_type 不同而不同）：
 
    ```
    --- Redo at <ISO-8601 时间戳> ---
+   上次结果: <result 值>
+   失败类型: <failure_type>
+   上次失败原因: <failure_context>
+   重做策略: <根据 failure_type 对应的重做策略文本>
    ```
-
-   时间戳格式示例：`2026-04-14T10:30:00+08:00`。
 
 3. 使用 Edit 工具完成追加。
 

@@ -150,7 +150,12 @@ execution（必须实际执行验证，不能只检查 skill 文本）
 
 > **硬性门禁（CRITICAL）**: 第二级验证必须通过 Agent 工具调用独立 sub-agent 执行。
 > 如果验证结果中没有 Agent 工具的调用记录，该实验自动 discard。
-> verify.sh 脚本自检**不是**合法的第二级验证 — 那是自己检查自己。
+
+> **verify.sh 完全禁用（BANNED）**：
+> 不得编写、运行、或引用任何 verify.sh / test-harness 脚本作为验证手段。
+> 原因：verify.sh 是"自己出题自己答"——脚本自己生成测试数据、自己用 grep 检查、
+> 两个分支都输出 PASS（数学上不可能失败）。这不是测试，是自欺欺人。
+> 历史教训：exp-001~008 全部用 verify.sh，全部 rate=1.00，0 个 discard。
 
 **第一级：指令级预筛（快速，只用于排除明显不可行的改进）**
 
@@ -164,12 +169,13 @@ execution（必须实际执行验证，不能只检查 skill 文本）
 
 **第二级：执行级验证（CRITICAL — keep 的唯一依据）**
 
-> 借鉴 GEI gei-evaluate 的方法论：黑盒测试 + 子 agent 隔离 + 双层评分 + 多次 trials。
+> 借鉴 GEI gei-evaluate 的方法论：黑盒测试 + 子 agent 隔离 + 双层评分。
 
-**核心原则（来自 GEI）**：
+**核心原则**：
 - **黑盒测试**：验证 agent 不知道自己在被测试。不读 skill 实现细节，只看行为结果
-- **子 agent 隔离**：用独立的 Task sub-agent 执行验证，和修改 skill 的 agent 分离（防确认偏差）
+- **子 agent 隔离**：用独立的 Agent sub-agent 执行验证，和修改 skill 的 agent 分离（防确认偏差）
 - **Outcome-based**：只评最终结果（任务产出），不评中间步骤
+- **禁止自检**：verify.sh、grep skill 文本、自己模拟执行 — 全部不合法
 
 对每个场景执行：
 
@@ -188,17 +194,19 @@ execution（必须实际执行验证，不能只检查 skill 文本）
    })
    ```
    > sub-agent 不知道自己在被测试，只是正常执行任务。
+   > **每个场景必须有独立的 Agent 调用**，不能一个 sub-agent 跑所有场景。
 
 5. **双层评分**（借鉴 GEI 的 deterministic + rubric 双层）：
 
-   **Layer A — 确定性检查**（自动、可重复）：
-   - `file_exists`: 期望的文件是否生成
-   - `contains` / `not_contains`: 输出/日志中是否包含期望内容
-   - `regex_match`: 格式是否符合规范
-   - `custom_script`: verify.sh 自定义检查
+   **Layer A — 确定性检查**（自动、可重复，基于 sub-agent 的实际输出）：
+   - `file_exists`: sub-agent 是否生成了期望的文件
+   - `contains` / `not_contains`: sub-agent 的输出/日志中是否包含期望内容
+   - `regex_match`: sub-agent 输出的格式是否符合规范
+   - ~~`custom_script`~~: **已禁用** — verify.sh 不是合法验证手段
 
-   **Layer B — LLM Rubric 评分**（质量判断）：
+   **Layer B — LLM Rubric 评分**（质量判断，由第二个独立 Agent 执行）：
    - 用另一个独立 Agent 读取 sub-agent 的执行结果
+   - **评分 agent 不读 skill 源码**，只看 sub-agent 的输出和场景的期望行为
    - 按维度 1-5 分评分：
      | 维度 | 权重 | 5 分 | 1 分 |
      |------|------|------|------|
@@ -208,19 +216,32 @@ execution（必须实际执行验证，不能只检查 skill 文本）
      | 简单性 | 0.1 | 用最少步骤完成 | 过度复杂 |
    - pass 阈值：deterministic 全通过 AND rubric 平均分 ≥ 3.5
 
-6. **收集具体证据**：
+6. **收集具体证据（结构化必填）**：
+
+   每个场景的证据记录**必须包含以下全部字段**，缺一自动 FAIL：
    ```markdown
    ## 验证证据
-   场景 001 (original): PASS
-     deterministic: contains "UI 设计方案" ✓, file_exists "执行日志" ✓
-     rubric: 行为正确性 5, 无误触发 5, 输出质量 4, 简单性 4 → 平均 4.6
-     证据: sub-agent 执行日志第 5 行 "[时间戳] UI 设计方案: 布局=flexbox..."
-     
-   场景 004 (adversarial): FAIL
-     deterministic: not_contains "UI 设计" ✗ — 后端任务误触发了 UI 分析
-     rubric: 无误触发 1
-     证据: sub-agent 对描述含"button API parameter"的后端任务执行了 UI 设计分析
+   场景 NNN (<type>): PASS|FAIL
+     agent_call_id: <Agent 工具调用的 ID 或时间戳>
+     deterministic:
+       - contains "UI 设计方案" ✓|✗
+       - file_exists "执行日志" ✓|✗
+     rubric:
+       行为正确性: <1-5>
+       无误触发: <1-5>
+       输出质量: <1-5>
+       简单性: <1-5>
+       平均: <float>
+     evidence_quote: "<从 sub-agent 输出中摘录的原文，≥20 字>"
+     verdict: PASS|FAIL + 一句话理由
    ```
+   
+   **非法证据（自动 discard）**：
+   - "PASS"（无具体内容）
+   - "检查 skill 中是否包含 XX"（检查 skill 文本不是行为验证）
+   - verify.sh / grep / wc 的输出（自检不算）
+   - "sub-agent 正确执行了任务"（没有 evidence_quote 的笼统描述）
+
 7. 清理：`git checkout sandbox/base && git branch -D sandbox/experiment-xxx`
 
 **计算 generalization_rate**：
@@ -235,34 +256,56 @@ rate = 正向得分 * 0.6 + 对抗得分 * 0.4
 - 验证由独立 sub-agent 执行，不是修改 skill 的 agent 自己验证自己
 - 没有具体证据的"通过"不算通过
 - "检查 skill 中是否包含 XX"不是合法证据
-- 合法证据 = 独立 sub-agent 实际执行产生的输出/日志/文件变更 + LLM 评分
+- 合法证据 = 独立 sub-agent 实际执行产生的输出/日志/文件变更 + LLM rubric 评分
+- verify.sh / test-harness 脚本 = 自动 discard，无例外
 
 ### Phase 5.5: 验证方式门禁检查（HARD GATE — 不可跳过）
 
-进入 Phase 6 之前，必须检查以下条件，**全部满足才能继续**：
+进入 Phase 6 之前，必须**逐项检查**以下条件。任一不满足 → 自动 discard，无例外。
 
-1. **sub-agent 调用检查**：本轮实验中是否通过 Agent 工具调用了至少 1 个独立 sub-agent 来执行验证？
-   - 是 → 继续
-   - 否 → **自动 discard**，在 ledger.tsv 记录 `status: discard, description: "验证未使用 sub-agent（硬性门禁）"`
+**Gate 1 — sub-agent 调用检查**：
+- 本轮实验中是否通过 Agent 工具调用了独立 sub-agent？
+- 每个场景是否都有独立的 Agent 调用（不是自己模拟执行）？
+- 否 → **自动 discard**，记录 `"验证未使用 sub-agent（Gate 1）"`
 
-2. **证据完整性检查**：每个场景是否都有具体证据（不是"PASS"一个字）？
-   - 证据必须包含：sub-agent 的实际输出摘要或执行日志引用
-   - "检查 skill 中是否包含 XX" 不算证据 → 自动 discard
-   - verify.sh 脚本的 grep/wc 结果不算证据 → 自动 discard
+**Gate 2 — 证据结构检查**：
+- 每个场景是否都有完整的结构化证据（含 agent_call_id + deterministic + rubric + evidence_quote）？
+- 是否存在非法证据（verify.sh 输出、skill 文本检查、无 quote 的笼统描述）？
+- 不完整或含非法证据 → **自动 discard**，记录 `"证据不完整或含非法验证（Gate 2）"`
 
-3. **对抗性场景检查**：是否有至少 2 个 adversarial 类型的场景？
-   - 是 → 继续
-   - 否 → **自动 discard**
+**Gate 3 — 对抗性场景检查**：
+- 是否有至少 2 个 adversarial 类型的场景？
+- 否 → **自动 discard**，记录 `"对抗性场景不足（Gate 3）"`
 
-> 这个门禁存在的原因：之前 13 轮实验 100% keep 率，全部是自己写代码然后自己检查代码存在。
-> verify.sh 方式看起来像在测试，实际是在自欺欺人。只有独立 sub-agent 的黑盒执行结果才可信。
+**Gate 4 — 自欺欺人检测（CRITICAL — 新增）**：
+- 读取 ledger.tsv 最近 5 轮实验的 rate
+- 如果连续 ≥3 轮 rate=1.00 → **暂停实验**，不 keep 也不 discard，而是：
+  1. 在 ledger.tsv 记录 `status: suspended, description: "连续 N 轮 rate=1.00，触发自欺欺人检测"`
+  2. 对最近 3 轮的验证证据做交叉审查：
+     - 证据中是否有 verify.sh 痕迹？
+     - evidence_quote 是否来自真正的 sub-agent 输出？
+     - 对抗性场景是否设计得足够刁钻（不是走过场）？
+  3. 审查通过 → 恢复为 keep/discard（按正常 rate 判断）
+  4. 审查发现问题 → 最近 3 轮全部 discard，重新实验
+- **合理的实验循环应该有 20-40% 的 discard 率**。0% discard = 要么改进太简单（浪费时间），要么验证太松（自欺欺人）。
+
+> 历史教训：16 轮实验 100% keep 率、100% rate=1.00。
+> 其中 8 轮用 verify.sh 自检，7 轮甚至没记录在 ledger 中。
+> Gate 4 就是为了让这种情况不再发生。
 
 ### Phase 6: keep/discard
+
+> **Gate 5 — 账本一致性（CRITICAL — 新增）**：
+> ledger.tsv 的状态变更（needs-reverify → keep/discard/reverified-keep）
+> **必须有对应的 evidence 文件**：`<sandbox>/reverify/exp-NNN/evidence.md`。
+> 如果 evidence 文件不存在，ledger 状态变更无效。
+> 历史教训：有会话批量把 16 个实验标记为 reverified-keep，但只有 1 个有真实证据。
 
 **keep（rate ≥ 0.85 且对抗得分 ≥ 0.5 且通过 Phase 5.5 门禁）**：
 
 > 双门槛：综合 rate 不够高不行，对抗性场景全挂也不行。
-1. 记录到 ledger.tsv：
+1. **先写 evidence 文件**（`<sandbox>/reverify/exp-NNN/evidence.md`），再改 ledger
+2. 记录到 ledger.tsv：
    ```
    experiment-NNN	0.85	keep	<描述>	correction-XXX
    ```
@@ -297,11 +340,18 @@ rate = 正向得分 * 0.6 + 对抗得分 * 0.4
 1. **模式检测**：最近 5 轮实验是否有共性？
    - 连续 3 轮 discard 同一类改进 → 可能需要更根本的结构性变化
    - 连续 3 轮 keep → 这个方向有效，继续深挖
+   - **连续 3 轮 rate=1.00 → 停下来，你可能在自欺欺人**
 
-2. **新 nudge 规则**：是否该创建新的自动检查？
+2. **验证质量回顾（每 5 轮必做）**：
+   - 回看最近 5 轮的 evidence_quote，是否来自真正独立的 sub-agent？
+   - 对抗性场景是否在挑战改进的边界？还是在走过场？
+   - 好的对抗性场景会让改进失败 — 如果对抗场景从未失败过，场景本身有问题
+   - **discard 率健康区间：20-40%**。偏低说明验证太松或改进太平庸
+
+3. **新 nudge 规则**：是否该创建新的自动检查？
    - 例：发现每次 UI 任务都需要手动检查组件库 → 创建 nudge："UI 任务开始前自动扫描项目 UI 组件"
 
-3. **新 skill 机会**：是否有反复出现的改进模式可以封装？
+4. **新 skill 机会**：是否有反复出现的改进模式可以封装？
    - 例：每次都在做"从 correction 提炼规则" → 这个过程本身可以变成 skill
 
 ### 调度下一轮

@@ -24,8 +24,10 @@ allowed-tools:
 ## 用法
 
 ```
-/task-rollback <id>
+/task-rollback <id> [原因]
 ```
+
+- `原因` 为可选参数。如未提供，在第二步后用 `AskUserQuestion` 询问。
 
 ## 执行步骤
 
@@ -137,12 +139,40 @@ allowed-tools:
    - 告知用户回滚无法自动完成，需要手动介入处理。
    - **立即停止**，不再执行后续步骤。
 
+### 第七步 C：收集回滚原因
+
+1. 如果用户在命令中提供了原因 → 使用该原因
+2. 如果未提供 → 用 `AskUserQuestion` 询问：
+   ```
+   为什么回滚任务 #<id>（<title>）？
+   （简述原因，帮助未来避免类似问题）
+   ```
+3. 记录为 `rollback_reason`
+
 ### 第八步：更新任务文件
 
 1. 编辑任务文件的 YAML frontmatter，更新以下字段：
    - `result: "rolled-back"`
    - 新增 `rolled_back_at: "<当前 ISO-8601 时间戳>"`
+   - 新增 `rollback_reason: "<rollback_reason>"`
 2. 任务文件保留在原目录（`done/` 或 `failed/`），不移动，保留历史记录。
+
+### 第八步 b：写入项目经验库（回滚 → learnings 闭环）
+
+将回滚原因作为 `[pitfall]` 写入 `~/.tasks/projects/<project_name>/learnings.md`：
+
+```markdown
+### [pitfall] 任务 #<id> 回滚: <一句话总结>
+- **来源**: 回滚 — <rolled_back_at>
+- **日期**: <YYYY-MM-DD>
+- **详情**: 任务"<title>"（type: <type>）回滚原因: <rollback_reason>。回滚方式: <branch-deleted|merge-reverted>
+- **应用场景**: <同类任务应注意此问题>
+```
+
+写入后执行编译检查（与 task-loop 5f-2、task-learn、task-reject 对齐）。
+
+> 核心价值：回滚是最强的负反馈信号 — 不仅执行结果不满意（reject），而且代码必须撤销。
+> 这种信号进入 learnings → nudge 循环后，未来同类任务会在 Phase 1 就收到警告。
 
 ### 第九步：输出回滚摘要
 

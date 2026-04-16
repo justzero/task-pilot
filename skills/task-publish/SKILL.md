@@ -85,6 +85,32 @@ print(task_id)
 | base_branch | 基于哪个分支执行？（留空则使用项目默认分支） | 分支名或空 |
 | depends_on | 依赖哪些任务？（留空则无依赖，多个用逗号分隔如 1,2） | 任务 ID 或空 |
 
+### 第四步 a1：重复任务检测（与 task-add 对齐）
+
+收集完 title 后，扫描目标项目的队列和执行中任务，检测潜在重复：
+
+1. 用 Bash 列出目标项目的任务文件（容错处理目录不存在或为空的情况）：
+   ```bash
+   ls ~/.tasks/projects/<project_name>/queue/*.md 2>/dev/null
+   ls ~/.tasks/projects/<project_name>/active/*.md 2>/dev/null
+   ```
+   如果两个命令都无输出（目录不存在或为空）→ 跳过重复检测，继续后续步骤
+2. 读取每个找到的文件的 frontmatter `title` 字段
+3. 如果有任务的 title 与新任务的 title **语义高度相似**（同义词、缩写展开、语序调换后含义相同），用 `AskUserQuestion` 提示：
+   ```
+   目标项目 <project_name> 中检测到可能的重复任务：
+     #<existing_id>: <existing_title> (status: <status>)
+   
+   是否继续发布？
+     A) 继续发布（不是重复）
+     B) 取消发布
+     C) 查看已有任务详情
+   ```
+4. 用户选 B → 终止
+5. 用户选 A 或无匹配 → 继续
+
+> 与 task-add 第三步 a1（Rule 018）相同的逻辑，但扫描的是目标项目（非当前项目）的队列。
+
 ### 第四步 a2：大 bugfix 升级检测（bug-fix 类型）
 
 > 仅当 type 为 `bug-fix` 时。检查描述是否涉及 UI 变更或多模块改动 → 建议升级为 feature。
@@ -120,6 +146,17 @@ print(task_id)
 - 讨论结果写入任务文件的 `## 设计决策` 部分
 
 详细流程与 task-add 的"第三步 d"相同，参见 task-add SKILL.md。
+
+### 第四步 d：自动收集项目上下文
+
+> 与 task-add 的"第三步 b"相同。task-publish 在非项目目录运行，需要 cd 到目标项目目录执行。
+
+在目标项目路径（从 project.yaml 的 `path` 字段获取）下自动收集：
+
+1. **项目技术栈**：读取 `package.json`、`Cargo.toml`、`go.mod` 等判断语言和框架
+2. **相关文件提示**：基于任务 title 和 description 中的关键词，用 Grep 搜索相关文件路径（最多 10 个）
+3. **项目约定**：读取项目 `CLAUDE.md`（如存在），提取关键约定
+4. **经验库参考**：读取 `~/.tasks/projects/<project_name>/learnings.md`，提取与当前任务类型相关的历史经验
 
 ### 第五步：推断 auto_execute
 
@@ -174,6 +211,26 @@ result: ""
 ## 验收标准
 
 <acceptance_criteria，每条一行，以 - 开头>
+
+## 上下文
+
+### 技术栈
+<自动检测的语言、框架、构建工具>
+
+### 相关文件
+<基于关键词搜索匹配的文件路径列表>
+
+### 项目约定
+<从项目 CLAUDE.md 提取的关键约定，如无则写"无">
+
+### 历史经验
+<从 learnings.md 提取的相关经验，如无则写"首次处理此类任务">
+
+## 设计决策
+<feature/experiment 类型的设计讨论结果，bug-fix/self-iteration 写"不适用">
+
+## 预判问答
+<如有则写预判结果，如无则写"无需预判">
 
 ## 执行日志
 

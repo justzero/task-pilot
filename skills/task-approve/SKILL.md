@@ -75,21 +75,31 @@ allowed-tools:
      <description 首 3 行>
    ```
 
-4. 如果 `auto_execute` 已经为 `true`，告知用户该任务已处于批准状态，无需重复操作，然后**结束流程**。
+4. 检查 `status` 字段的值：
+   - `"queued"` → 告知用户该任务已处于可执行状态，无需重复操作，**结束流程**
+   - `"pending_approval"` 或 `"waiting"` → 继续到第五步（可批准的状态）
+   - `status` 字段不存在或为空 → 告知用户"任务文件格式异常（缺少 status 字段）"，**结束流程**
+   - 其他值（如 `"active"`、`"failed"`、`"done"` 等）→ 告知用户"任务 status 为 <值>，不是可批准的状态（仅 pending_approval/waiting 可批准）"，**结束流程**
 
-### 第五步：更新 auto_execute
+### 第五步：更新 status
 
-1. 使用 Edit 工具将任务文件 YAML frontmatter 中的 `auto_execute: false` 替换为 `auto_execute: true`。
-2. 确保只修改 `auto_execute` 字段，不影响文件其他内容。
+> task-loop 通过 `status` 字段决定是否执行任务（第四步）。
+> `pending_approval` 和 `waiting` 状态的任务会被 loop 跳过。
+> 批准 = 将 status 改为 `queued`，使 loop 下次 tick 可拉取。
+
+1. 使用 Edit 工具修改 YAML frontmatter：
+   - 将 `status: "pending_approval"` 或 `status: "waiting"` 改为 `status: "queued"`
+   - 同时将 `auto_execute` 设为 `true`（兼容旧逻辑）
+2. 确保只修改 `status` 和 `auto_execute` 字段，不影响文件其他内容。
 
 ### 第六步：确认完成
 
 向用户输出确认信息：
 
-> 任务 #<id> 已批准，下次 loop tick 将自动执行。
+> 任务 #<id> 已批准（status: queued），下次 loop tick 将自动执行。
 
 ## 注意事项
 
 - 只能批准位于 `queue/` 目录中的任务；`active/`、`done/`、`failed/` 中的任务不在查找范围内。
-- 如果任务文件中不存在 `auto_execute` 字段，视为异常，提示用户任务文件格式不正确。
-- 不修改任务的 `status` 字段，仅修改 `auto_execute`。
+- task-loop 通过 `status` 字段筛选任务：只执行 `status: "queued"` 的任务，跳过 `pending_approval` 和 `waiting`。
+- 批准操作的核心是将 `status` 改为 `"queued"`，`auto_execute` 仅为兼容保留。

@@ -74,6 +74,23 @@ allowed-tools:
 - **counterfactual**: 如果用户没有拒绝，这个质量问题会被带到后续任务中
 ```
 
+### 第三步 c：写入项目经验库（learnings.md）
+
+> 拒绝原因不仅影响当前任务的重做，还应影响未来同类任务的执行。
+> 通过 learnings.md → nudge 机制，未来任务在 Phase 1 就能收到相关警告。
+
+将拒绝原因作为 `[feedback]` 条目追加到 `~/.tasks/projects/<name>/learnings.md`：
+
+```markdown
+### [feedback] 任务 #<id> 验收拒绝: <一句话总结>
+- **来源**: 用户验收拒绝 — <YYYY-MM-DD>
+- **日期**: <YYYY-MM-DD>
+- **详情**: <rejected_reason>。任务类型: <type>，涉及: <从描述中提取关键领域>
+- **应用场景**: <同类任务（相同 type + 相似领域）应注意此反馈>
+```
+
+写入后执行编译检查（与 task-loop 5f-2 和 task-learn 对齐）：检查是否有 2+ 条相关经验，有则编译为 [compiled] 规则。
+
 ### 第四步：移动到 failed/
 
 ```bash
