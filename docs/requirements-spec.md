@@ -225,6 +225,41 @@ REQ-C01 / REQ-C02 创建的任务文件 frontmatter 在原有字段基础上增�
   - [ ] 总调度 loop 在 morning_hour 和 evening_hour 自动触发
   - [ ] 同一时段不重复生成
 
+### 4.7 模块 G: Persona 集成（自任务 #8）
+
+> Persona 集成完整设计请参见 `docs/persona-routing.md` 与 `personas/task-pilot-default-executor.md`。本节列出顶层需求。
+
+#### REQ-G01: 持久人格库
+- **优先级**: P0
+- **描述**: task-pilot 内置一个默认执行人格 + 通过 install.sh symlink 引入第三方 agency-agents 专家 persona 池到 `~/.claude/agents/`
+- **用户故事**: 作为开发者，我希望 task-pilot 有一个"默认执行 agent"兜底，并能按任务领域挑专家 agent（前端/后端/安全/测试 等）
+- **输入**: agency-agents 仓库（克隆到 `~/workplace/agency-agents/`）+ task-pilot/personas/*.md
+- **期望输出**: `~/.claude/agents/` 下含 `task-pilot-default-executor.md` (1) + `agency-*.md` (180+) 共 181+ 个 persona 文件
+- **交互方式**: 一次性安装（`./install.sh`）+ 后续可选周期同步（任务 #9）
+- **对应目标**: Goal-2（自动化）+ Goal-5（边做边学）
+- **实现类型**: Shell 脚本 + symlink
+- **验收标准**:
+  - [ ] `~/.claude/agents/task-pilot-default-executor.md` 由 task-pilot/personas/ symlink 提供
+  - [ ] `~/.claude/agents/agency-*.md` 由 ~/workplace/agency-agents/ 各 domain 子目录 symlink 提供（≥ 100 个）
+  - [ ] persona 文件保留原始 frontmatter（name / description / color / emoji / vibe）
+  - [ ] persona 不带工具约束 — `tools` / `allowed-tools` 字段被 task-loop 忽略
+
+#### REQ-G02: 多视角自审（reviewer 多 agent）
+- **优先级**: P1
+- **描述**: 任务执行 Phase 4 自审阶段，可派生多个 reviewer persona 子 agent 做多视角 code review，结果汇总后由主 agent 决定修复
+- **用户故事**: 作为开发者，希望 review 不止一个角度（如同时用 security-engineer 看安全 + test-engineer 看测试），让 review 更全面
+- **输入**: 任务 frontmatter 的 `reviewers` 字段（string[]）+ Phase 5 的 git diff
+- **期望输出**: 任务执行日志末尾的 reviewer 反馈区，按 [CRITICAL]/[HIGH]/[MEDIUM]/[LOW] 分级
+- **交互方式**: task-loop 5e Phase 4 第 9 步自动派生
+- **对应目标**: Goal-2（自动化）+ Goal-5（自我改进）
+- **实现类型**: Skill（Task / Agent 子 agent）
+- **验收标准**:
+  - [ ] reviewers 为空 → 走主 agent 自检（保留原行为）
+  - [ ] reviewers 非空 → 每个 reviewer 派生独立子 agent（**不修改代码**）
+  - [ ] CRITICAL / HIGH 必须修复后才能进入 Phase 4.5 三层验证
+  - [ ] reviewer 缺失 → 跳过 + 派生补救任务（沿用 5d-2 降级策略）
+  - [ ] reviewer 数量 ≤ 3 软性建议；diff > 1000 行回退主 agent 自检
+
 ## 5. 非功能需求
 
 | 项目 | 要求 |

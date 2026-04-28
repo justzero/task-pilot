@@ -91,6 +91,30 @@ reviewer 选择基于任务 type，附加于主 agent 之外：
 
 **reviewers 由 task-add / task-publish 在创建任务时**询问用户、或按 type 缺省自动填入；可被用户跳过为 `[]`。具体加载与执行由任务 #6 实现。
 
+## 最常用 Persona 速查表（Top-15）
+
+> 创建任务时主人快速选 `agent` 字段的参考。按"使用频率预期"排列，配一句话职责。
+
+| # | persona | 一句话用途 |
+|---|---------|----------|
+| 1 | `task-pilot-default-executor` | 默认兜底 — 中文优先 / TDD 导向 / 边做边记 / 积极派生 |
+| 2 | `agency-engineering-frontend-developer` | 组件 / 页面 / UI / 状态管理 / React/Vue/Svelte |
+| 3 | `agency-engineering-backend-architect` | API / 接口 / 微服务 / 领域建模 |
+| 4 | `agency-engineering-database-optimizer` | schema / 索引 / sql / migration / 慢查询 |
+| 5 | `agency-engineering-security-engineer` | 认证 / 加密 / OWASP / 漏洞修复 |
+| 6 | `agency-engineering-devops-automator` | CI/CD / docker / kubernetes / 发布流水线 |
+| 7 | `agency-engineering-incident-response-commander` | 事故 / oncall / 回滚 / 根因分析 |
+| 8 | `agency-engineering-sre` | 可观测性 / SLO / prometheus / grafana |
+| 9 | `agency-engineering-mobile-app-builder` | iOS / Android / Swift / Kotlin / RN / Flutter |
+| 10 | `agency-engineering-ai-engineer` | LLM / RAG / prompt / embedding |
+| 11 | `agency-engineering-minimal-change-engineer` | 重构 / 清理 / 技术债 / 风险最小 |
+| 12 | `agency-engineering-code-reviewer` | code review / PR review（也常作 reviewers 候选） |
+| 13 | `agency-testing-test-results-analyzer` | 测试覆盖 / E2E / 结果分析（reviewers 首选） |
+| 14 | `agency-testing-performance-benchmarker` | benchmark / profiling / 压测 |
+| 15 | `agency-design-ux-architect` | 用户体验 / 信息架构 / 流程设计 |
+
+> 完整池见 `~/.claude/agents/agency-*.md` 共 180+ 个；推荐规则按上方"路由规则表"匹配，速查表是给主人手动选的捷径。
+
 ## 扩展规则
 
 - **新关键词**：直接编辑表格，关键词放对应 persona 行的 keywords 字段（保持表中位置 = 优先级）
