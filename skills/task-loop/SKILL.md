@@ -204,6 +204,88 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 5. **任务文件**：读取 `## 描述`、`## 验收标准`、`## 上下文`、`## 预判问答`、`## 设计决策`
 6. 综合以上信息形成执行计划
 
+#### 5d-2. 加载 persona 上下文（frame ⊥ persona）
+
+> **背景**：task-pilot 把"流程协议（frame）"和"执行人格（persona）"做成两层正交。本节负责加载 persona — frame 一直就是 task-loop 自身这份 SKILL.md，无需额外加载。
+
+按以下子步骤选定并加载 persona：
+
+**步骤 1: 解析任务 frontmatter 的 persona 字段**
+
+读取任务文件 frontmatter 中的三件套（由任务 #3 落地）：
+
+| 字段 | 缺省 | 语义 |
+|------|------|------|
+| `agent` | `""` | 主执行 persona 文件名（不含 `.md`） |
+| `reviewers` | `[]` | 自审阶段的 reviewer 列表（**5d-2 不消费 reviewers，仅由 5e Phase 4 读取** — 见任务 #6） |
+| `fallback_agent` | `"task-pilot-default-executor"` | persona 缺失时兜底 |
+
+**步骤 2: 决定要加载的 persona**
+
+```
+chosen_persona =
+  if agent != "" and exists(~/.claude/agents/<agent>.md):
+    agent
+  elif exists(~/.claude/agents/<fallback_agent>.md):
+    fallback_agent       # 在执行日志记 "降级到 fallback_agent"
+  else:
+    "<INTERNAL_DEFAULT>"  # 在执行日志记 "fallback_agent 也不存在，使用内置默认风格"
+                          # 派生一个 self-iteration 任务 "补充缺失的 persona <fallback_agent>"
+```
+
+**步骤 3: 读取 persona 文件并校验大小**
+
+- 读取 `~/.claude/agents/<chosen_persona>.md`（注意：可能是 symlink，正常读即可）
+- 大小检查：persona 文件**建议 ≤ 8KB**；> 16KB 时在 learnings.md 记一条 `pitfall` 提示裁剪（不阻塞）。
+  - 经验数据：`task-pilot-default-executor.md` ≈ 4.75KB；`agency-*` 池中典型文件 7-10KB。8KB 是常规 persona 的合理上限
+- 提取 persona 文件的 frontmatter（name/description/color/emoji/vibe）和正文，正文用于注入 prompt 上下文
+
+**步骤 4: persona 缺失补救（自动派生）**
+
+当 `agent` 字段填了一个不存在的 persona（步骤 2 命中 fallback 分支）：
+
+- **不阻塞当前任务**——已经降级到 fallback
+- 自动派生一个 `self-iteration` 任务："补充缺失的 persona `<missing_agent>`"
+  - `type: self-iteration`、`priority: medium`、`source: "derived"`、`derived_from: <current_id>`
+  - **强制 `agent: "task-pilot-default-executor"`** —— 这是基建类任务，由默认执行人格做最稳
+  - 派生分类: **auto**（不影响已有业务逻辑），写入 queue/ 后下次 tick 直接执行
+- 在当前任务的执行日志记录：`[<时间戳>] persona <missing_agent> 不存在，已降级到 <fallback_agent> 并派生补救任务 #<new_id>`
+
+**步骤 5: 上下文拼接顺序（CRITICAL — 影响 prompt cache 命中）**
+
+任何注入到 prompt 上下文的 persona 信息必须放在 frame 之**后**：
+
+```
+[prompt 顺序]
+  1. frame（task-loop SKILL.md 流程约束）              ← 不变，所有任务共享
+  2. Tier 2 全局经验（~/.tasks/global-learnings.md）    ← 跨项目稳定
+  3. Tier 1 项目画像（project.yaml knowledge）          ← 跨任务稳定
+  4. 项目 CLAUDE.md                                    ← 跨任务稳定
+  5. Tier 3 项目战术经验（learnings.md）                ← 慢变
+  6. ★ persona 内容（~/.claude/agents/<chosen>.md）   ← 任务级可变（本节注入位置）
+  7. 任务文件正文（描述/验收/上下文/预判问答/设计决策）  ← 每任务必变
+```
+
+**为什么 frame 在前，persona 在后**：
+- frame 跨所有任务稳定 → 长期占据 prompt cache 前缀，命中率最高
+- persona 任务级可变 → 放后段不破坏前缀
+- 270s tick 间隔已经精算过（Anthropic prompt cache TTL 5 分钟），不要因 persona 加载顺序错误让 cache miss
+
+**步骤 6: 在执行日志记录 persona 选择结果**
+
+| 场景 | 日志格式 |
+|------|---------|
+| agent 字段非空且存在 | `[<时间戳>] persona: <agent> (来自任务 frontmatter agent 字段)` |
+| agent 空 → 用 fallback_agent | `[<时间戳>] persona: <fallback_agent> (agent 字段为空，使用 fallback)` |
+| agent 不存在 → 降级 fallback | `[<时间戳>] persona: <fallback_agent> (降级原因: <agent>.md 不存在)` |
+| fallback 也不存在 | `[<时间戳>] persona: <INTERNAL_DEFAULT> (fallback 也不存在，已派生补救任务 #<id>)` |
+| persona 文件超大 (>16KB) | `[<时间戳>] persona: <name> (警告: 文件 <size>，已记 learnings 提示裁剪)` |
+
+**步骤 7: persona 不带工具约束**
+
+- persona 文件**不允许**改 `allowed-tools` —— 工具约束永远来自 task-loop SKILL.md 的 frontmatter
+- 如果 persona 文件 frontmatter 里有 `tools:` 或 `allowed-tools:` 字段，task-loop **忽略**这些字段并在执行日志记录：`[<时间戳>] persona <name> 含 tools 字段，已忽略（工具约束以 task-loop 为准）`
+
 #### 5e. 执行任务（核心 — TDD + 边做边学）
 
 根据任务描述、验收标准和已加载的上下文，按 TDD 流程执行任务。
@@ -457,6 +539,45 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 5. 在当前任务的执行日志中记录：`[<时间戳>] 自动派生任务 #<new_id>: <title> [auto/pending]`
 6. **每个任务最多派生 3 个子任务**（防止膨胀），超过的记录到 learnings.md 待人工决定
 7. 不阻塞当前任务 — 派生完继续执行当前任务
+
+**派生任务的 persona 继承策略（自任务 #5）：**
+
+派生任务在写入 frontmatter 时按以下规则决定 `agent` 字段：
+
+| 派生场景 | 派生任务 type 与父关系 | persona 继承 |
+|---------|--------------------|-------------|
+| 普通同类派生 | type 与父任务**相同** | **继承父任务的 `agent`**（保持执行风格连贯） |
+| 跨 type 派生 | type 与父任务**不同**（如 feature → self-iteration） | **重新走推荐规则**（参考 `docs/persona-routing.md`，由任务 #4 提供）；推荐失败 → fallback_agent |
+| 基建补救类派生 | "补充缺失的 persona X" / "引入测试框架" / "补类型定义" 等 | **强制 `agent: "task-pilot-default-executor"`**（基建类由默认人格最稳） |
+
+**`fallback_agent` 字段始终继承**（不论上述哪种场景），确保派生任务 persona 缺失时还能兜底。
+
+**`reviewers` 字段始终重置为 `[]`**：reviewer 由父任务的特定上下文决定，派生任务应根据自己的 type / 触发原因重新选择（首版无自动选择，留空交给人类或后续 tick 自审决定）。
+
+派生写入示例（伪代码）：
+
+```yaml
+# 父任务: id=42, type=feature, agent="agency-engineering-frontend-developer"
+# 派生场景: 发现已有 bug，派生 type=bug-fix
+agent: ""                                       # 跨 type → 重新推荐；首版无路由 → 留空
+fallback_agent: "task-pilot-default-executor"   # 继承
+reviewers: []                                   # 始终重置
+```
+
+```yaml
+# 父任务: id=42, type=feature
+# 派生场景: 发现 mock 需后续替换，派生 type=feature（同类）
+agent: "agency-engineering-frontend-developer"  # 继承父任务
+fallback_agent: "task-pilot-default-executor"   # 继承
+reviewers: []                                   # 始终重置
+```
+
+```yaml
+# 派生场景: persona 缺失补救（5d-2 步骤 4 触发）
+agent: "task-pilot-default-executor"            # 强制 default
+fallback_agent: "task-pilot-default-executor"   # 同
+reviewers: []                                   # 始终重置
+```
 
 **派生任务分两类 — 按是否涉及修改已有业务逻辑判定**：
 
@@ -736,6 +857,9 @@ experiment 任务不同于其他类型 — 它的目标是**验证一个假设**
    - 直接忽略或 `git branch -D` → 舍弃实验
 
 #### 5h. 执行失败
+
+> **persona 加载失败本身不视为任务失败**（自任务 #5）：
+> 5d-2 任何分支（agent 不存在 / fallback 不存在 / persona 文件超大）都走**降级处理**，不进入本节。本节只处理 5e 阶段的代码/测试/构建/lint 等"实质性"失败。
 
 如果任务执行过程中发生错误：
 
