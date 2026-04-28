@@ -290,6 +290,9 @@ started_at: ""
 completed_at: ""
 result: ""                  # success | failed | rolled-back | zombie-timeout | rejected
 merged: false
+agent: ""                              # 主执行 persona 名（~/.claude/agents/<agent>.md）；留空则用 fallback_agent
+reviewers: []                          # 自审阶段调用的 reviewer persona 列表（如 [agency-engineering-code-reviewer]）
+fallback_agent: "task-pilot-default-executor"  # persona 缺失时回退的兜底人格
 ---
 
 ## 描述

@@ -80,7 +80,7 @@ Task Pilot 利用 `~/.tasks/` 作为共享文件系统，通过一组 Claude Cod
 - **优先级**: P0
 - **描述**: 在项目目录下执行 `/task-add`，创建新任务到当前项目的 `queue/`
 - **用户故事**: 作为开发者，我在开发过程中发现 bug 或改进点，希望随手记录一个任务
-- **输入**: title, type (experiment/feature/bug-fix/self-iteration), priority (high/medium/low), description, 验收标准
+- **输入**: title, type (experiment/feature/bug-fix/self-iteration), priority (high/medium/low), description, 验收标准；可选 persona 字段（agent / reviewers / fallback_agent，见 §4.3-1）
 - **期望输出**: `~/.tasks/projects/<name>/queue/<id>-<slug>.md` 任务文件
 - **交互方式**: 命令 + 交互式填写
 - **对应目标**: Goal-1, Goal-2
@@ -90,12 +90,13 @@ Task Pilot 利用 `~/.tasks/` 作为共享文件系统，通过一组 Claude Cod
   - [ ] 根据 type 自动推断 auto_execute（bug-fix/self-iteration=true, feature/experiment=false）
   - [ ] 任务文件包含完整 YAML frontmatter + 描述 + 验收标准
   - [ ] source 字段设为 "self"
+  - [ ] frontmatter 包含 persona 字段三件套（agent / reviewers / fallback_agent），缺省值见 §4.3-1
 
 #### REQ-C02: 总调度发布任务
 - **优先级**: P0
 - **描述**: 在 ~/.tasks/ 下执行 `/task-publish`，向指定项目发布任务
 - **用户故事**: 作为开发者，我希望在总调度视角向某个项目分配任务
-- **输入**: 目标项目名 + 任务信息（同 REQ-C01）
+- **输入**: 目标项目名 + 任务信息（同 REQ-C01，包含 persona 字段三件套）
 - **期望输出**: 目标项目 queue/ 下的任务文件，source 设为 "dispatch"
 - **交互方式**: 命令 + 选择目标项目 + 交互式填写
 - **对应目标**: Goal-1
@@ -103,7 +104,25 @@ Task Pilot 利用 `~/.tasks/` 作为共享文件系统，通过一组 Claude Cod
 - **验收标准**:
   - [ ] 列出所有已注册项目供选择
   - [ ] source 字段设为 "dispatch"
-  - [ ] 其余行为与 REQ-C01 一致
+  - [ ] 其余行为与 REQ-C01 一致（含 persona 字段三件套）
+
+#### §4.3-1: 任务 frontmatter Persona Schema 扩展（自任务 #3）
+
+REQ-C01 / REQ-C02 创建的任务文件 frontmatter 在原有字段基础上增加 3 个 persona 相关字段，用于把 task-loop 的"流程协议（frame）"和"执行人格（persona）"解耦：
+
+| 字段 | 类型 | 缺省值 | 语义 |
+|------|------|--------|------|
+| `agent` | string | `""` | 主执行 persona 文件名（不含 `.md`），对应 `~/.claude/agents/<agent>.md`。留空等价于使用 `fallback_agent` |
+| `reviewers` | string[] | `[]` | 5e Phase 4 自审时调用的 reviewer persona 列表。例如 `[agency-engineering-code-reviewer, agency-testing-test-engineer]`。具体加载逻辑见 REQ-D01 / 任务 #6 |
+| `fallback_agent` | string | `"task-pilot-default-executor"` | persona 缺失或加载失败时的兜底人格（永远应该可用，由 task-pilot 仓库 `personas/` 提供） |
+
+**向后兼容性**：缺这三个字段的旧任务文件视为 `agent=""` / `reviewers=[]` / `fallback_agent="task-pilot-default-executor"`，task-loop 加载时容错处理，**不需要批量回填已有任务文件**。
+
+**字段由谁消费**：
+- task-add / task-publish 写入字段（本任务）
+- task-loop 5d-2 读取并加载 persona 上下文（任务 #5）
+- task-loop 5e Phase 4 多 reviewer 自审（任务 #6）
+- task-audit / task-daily 统计 persona 命中率与质量维度（任务 #7）
 
 ### 4.4 模块 D: 任务执行
 
