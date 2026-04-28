@@ -74,6 +74,28 @@ allowed-tools:
 - 派生任务占比（agent 自发现 vs 用户手动创建）
 - **对标**：用户介入应逐周递减，派生任务占比应逐周递增
 
+##### 5b: persona 质量子项（自任务 #7）
+
+> 决策 #1：persona 维度并入"自动化程度"作为子项，避免维度膨胀。
+
+扫描所有项目的 `done/*.md` 与 `failed/*.md`，按 frontmatter `agent` 字段分组统计：
+
+- **使用最多的 persona** — 完成数 top 3
+- **reject 率最高的 persona** — `failed/<f>.md` 中 `result: rejected` 的任务数 / 该 persona 总任务数
+- **阻塞率最高的 persona** — 执行日志中含 `blocked` 标记的任务数 / 该 persona 总任务数
+- **完全未使用的 persona** — `~/.claude/agents/agency-*.md` 中没有任何任务用过的
+
+**自动派生触发条件（决策 #2）**：
+- 某 persona reject 率 ≥ 30% **或** 绝对 reject 次数 ≥ 2 → 派生 self-iteration 任务："优化 `<persona>` 描述（高 reject 率）"
+  - 派生类: pending（涉及修改已有 persona 文件）
+  - 派生上限沿用现有派生规则（每次 ≤ 3 个）
+- 完全未使用的 persona → **不自动清理**（决策 #3），仅在报告中标 "建议主人考虑清理或检查路由规则"
+
+**实现注意**：
+- 任务文件 frontmatter 的 `agent` 字段在任务 #3 才引入；旧任务无该字段 → 用 `.get("agent", "")` 风格访问，缺失视为空字符串，**跳过统计不报错**
+- `agent: ""` 的任务（用户选了"全部交给 agent"）按 `fallback_agent` 字段统计（默认 `task-pilot-default-executor`）
+- 报告中 reject 率分母 ≥ 3 才显示百分比，否则显示绝对次数（避免 1/1=100% 误导）
+
 #### 维度 6: 自我改进
 - 最近一次用户纠正是什么时候？关于什么？
 - corrections.md 中有多少条 resolved=false？
@@ -95,7 +117,7 @@ allowed-tools:
 | 测试策略 | 6/10 | ↑ | 引入了 Vitest，但 UI 验证仍弱 |
 | 验证质量 | 5/10 | — | reject 率 11%，UI 任务视觉验证不足 |
 | 知识管理 | 8/10 | ↑ | 积累了 14 条经验，0 次重复阻塞 |
-| 自动化程度 | 7/10 | ↑ | 自动 merge 率 80%，但用户介入仍频繁 |
+| 自动化程度 | 7/10 | ↑ | 自动 merge 率 80%，但用户介入仍频繁；persona reject 率最高: agency-XXX (3/8) |
 | 自我改进 | 4/10 | — | 所有改进均由用户提出 |
 
 ## 最大的 3 个改进机会
