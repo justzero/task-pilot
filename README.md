@@ -133,6 +133,33 @@ Phase 5:   提交 + 自动 merge（按类型和规模决定）
   └── 能做得更好吗？→ 可选反思
 ```
 
+## 双层架构：frame ⊥ persona
+
+task-pilot 把"**做什么 / 怎么走流程**"和"**谁来做 / 用什么风格做**"拆成正交两层：
+
+```
+frame（流程协议）              persona（执行人格）
+─────────────────              ────────────────
+skills/task-loop/SKILL.md      personas/*.md → ~/.claude/agents/
+│                              │
+├─ FSM: queue/active/done...   ├─ 我是谁、我擅长什么
+├─ TDD 五阶段                   ├─ 默认风格（中文优先、TDD 导向）
+├─ 5f-2 强制复盘门禁             ├─ 偏好（边做边记 / 积极派生）
+├─ 派生任务三分类                ├─ 禁忌（不跳测试 / 不未验证就 merge）
+├─ 阻塞与恢复机制                └─ 与其他 persona 的关系
+└─ 工具约束（allowed-tools）
+```
+
+**两层各自负责**：
+- **frame** 由 `task-loop` SKILL.md 提供——状态机、步骤顺序、工具约束、硬性门禁。所有任务共享同一份 frame
+- **persona** 由 `~/.claude/agents/*.md` 提供——任务执行者的"风格 / 偏好 / 禁忌"。可以为不同任务挑不同 persona
+
+**默认人格**：`personas/task-pilot-default-executor.md`（由 `install.sh` symlink 到 `~/.claude/agents/`）。任务 frontmatter 没指定 `agent` 字段、或指定的 persona 不存在时，由它兜底执行。
+
+**专家池**：通过 [agency-agents](https://github.com/msitarzewski/agency-agents) 引入了 180+ 个 `agency-*` 专家 persona（前端 / 后端 / DevOps / 设计 / 测试 / 文案……），任务可在 frontmatter 里 `agent: agency-engineering-frontend-developer` 切换。
+
+> 一个比喻：frame 是"剧本结构"（三幕 / 起承转合），persona 是"演员"。同一个剧本，不同演员演出来风格各异，但情节节奏不变。
+
 ## 知识三层架构
 
 ```
@@ -219,6 +246,8 @@ Tier 3: 项目战术经验（可能过期）
         └── failed/                # 失败 + 拒绝
 
 task-pilot/                        # 源码仓库（git 管理）
+├── personas/                      # 默认执行人格（symlink 到 ~/.claude/agents/）
+│   └── task-pilot-default-executor.md
 ├── skills/                        # 14 个 skill 源码（symlink 到 ~/.claude/skills/）
 │   ├── task-pilot/
 │   ├── task-register/

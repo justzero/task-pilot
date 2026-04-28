@@ -1,20 +1,26 @@
 #!/bin/bash
 # Task Pilot 安装脚本
-# 将源码中的 skill 文件 symlink 到 ~/.claude/skills/
+# 将源码中的 skill 目录 symlink 到 ~/.claude/skills/
+# 将 personas/*.md 人格文件 symlink 到 ~/.claude/agents/
 
 set -e
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SKILLS_SRC="$SCRIPT_DIR/skills"
 SKILLS_DST="$HOME/.claude/skills"
+PERSONAS_SRC="$SCRIPT_DIR/personas"
+PERSONAS_DST="$HOME/.claude/agents"
 
 echo "Task Pilot Installer"
-echo "源码目录: $SKILLS_SRC"
-echo "目标目录: $SKILLS_DST"
+echo "Skill 源码: $SKILLS_SRC"
+echo "Skill 目标: $SKILLS_DST"
+echo "Persona 源码: $PERSONAS_SRC"
+echo "Persona 目标: $PERSONAS_DST"
 echo ""
 
 # 确保目标目录存在
 mkdir -p "$SKILLS_DST"
+mkdir -p "$PERSONAS_DST"
 
 # 遍历所有 skill 目录
 for skill_dir in "$SKILLS_SRC"/*/; do
@@ -39,8 +45,36 @@ for skill_dir in "$SKILLS_SRC"/*/; do
 
     # 创建 symlink
     ln -sf "$src" "$dst"
-    echo "  链接: $skill_name → $src"
+    echo "  链接 skill: $skill_name → $src"
 done
+
+# 遍历所有 persona 文件（personas/*.md），symlink 到 ~/.claude/agents/
+if [ -d "$PERSONAS_SRC" ]; then
+    for persona_file in "$PERSONAS_SRC"/*.md; do
+        [ -f "$persona_file" ] || continue
+        persona_name=$(basename "$persona_file")
+        src="$PERSONAS_SRC/$persona_name"
+        dst="$PERSONAS_DST/$persona_name"
+
+        # 已存在且不是 symlink → 备份用户本地副本
+        if [ -f "$dst" ] && [ ! -L "$dst" ]; then
+            echo "  备份: $dst → ${dst}.bak"
+            mv "$dst" "${dst}.bak"
+        fi
+
+        # 已是正确 symlink → 跳过
+        if [ -L "$dst" ] && [ "$(readlink "$dst")" = "$src" ]; then
+            echo "  跳过: $persona_name (已链接)"
+            continue
+        fi
+
+        # 删除指向其他位置的旧链接
+        [ -L "$dst" ] && rm "$dst"
+
+        ln -sf "$src" "$dst"
+        echo "  链接 persona: $persona_name → $src"
+    done
+fi
 
 # 初始化 ~/.tasks/ (如不存在)
 if [ ! -d "$HOME/.tasks" ]; then
@@ -100,7 +134,12 @@ EOF
 fi
 
 echo ""
-echo "安装完成! 共链接 $(ls -d "$SKILLS_SRC"/*/ | wc -l | tr -d ' ') 个 skill"
+SKILL_COUNT=$(ls -d "$SKILLS_SRC"/*/ 2>/dev/null | wc -l | tr -d ' ')
+PERSONA_COUNT=0
+if [ -d "$PERSONAS_SRC" ]; then
+    PERSONA_COUNT=$(ls "$PERSONAS_SRC"/*.md 2>/dev/null | wc -l | tr -d ' ')
+fi
+echo "安装完成! 共链接 $SKILL_COUNT 个 skill / $PERSONA_COUNT 个 persona"
 echo ""
 echo "使用方式:"
 echo "  /task-pilot     — 查看帮助"
