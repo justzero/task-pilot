@@ -369,11 +369,82 @@ chosen_persona =
 
 **Phase 4: 重构与验证（REFACTOR）**
 
-9. **代码自审**：检查自己写的代码
+9. **代码自审 — 多 reviewer persona 模式**（自任务 #6）：
+
+   读取任务 frontmatter 的 `reviewers` 字段决定路径：
+
+   **路径 A: reviewers 为空 `[]` → 主 agent 自检（保留原行为）**
+
+   主 agent 自己检查刚写的代码：
    - 是否符合项目编码风格？
    - 有没有硬编码的值应该提取为配置？
    - 有没有重复代码可以复用已有模块？
    - 有没有安全问题（未校验输入、SQL 注入、XSS 等）？
+
+   **路径 B: reviewers 非空 → 派生子 agent 多视角 review**
+
+   核心约束（CRITICAL）:
+   - reviewer 子 agent **只 review，不改代码**（决策 #1）；任何修复都由主 agent 在汇总后执行
+   - 软性建议 **reviewers ≤ 3 个**（决策 #4）；> 3 个 → 仍然全跑但记一条 learnings.md `pitfall` 提醒主人精简
+   - **diff 阈值 1000 行**（决策 #3）；超过则**回退到主 agent 自检**（路径 A），日志记录降级原因
+
+   流程：
+
+   ```
+   1) 计算 diff 大小: lines = $(git diff <base_branch>...HEAD | wc -l)
+      if lines > 1000:
+        log "[<时间戳>] diff <lines> 行 > 1000，回退到主 agent 自检"
+        → 走路径 A，结束
+   2) 对每个 reviewer in reviewers (顺序进入但 launch 时优先并行):
+        a) 检查 ~/.claude/agents/<reviewer>.md 是否存在
+           - 不存在 → 跳过 + 派生 self-iteration "补充缺失的 reviewer persona <reviewer>"
+                     （沿用任务 #5 5d-2 步骤 4 的降级派生策略）+ 日志记录
+        b) 通过 Claude Code 内置的 Task / Agent 子 agent 机制派生 reviewer 子 agent
+        c) 给 reviewer 子 agent 的 prompt:
+             """
+             你是 <reviewer-persona-name>。请按你的 persona 描述（已加载）review 以下 diff。
+             任务验收标准:
+               <任务文件 ## 验收标准 全文>
+             Diff (git diff <base_branch>...HEAD):
+               <完整 diff 内容>
+             一次性输出所有反馈，按 [CRITICAL]/[HIGH]/[MEDIUM]/[LOW] 分级，每条一行。
+             不要追问，反馈给完即返回。
+             """
+        d) reviewer 子 agent 不允许修改文件 — 只通过 Read/Grep 看代码 + 给文字反馈
+   3) 优先并行 launch 多个 reviewer 子 agent（同一回合多个 Agent 调用）；
+      Claude Code 当前能力不支持并行 → 回退串行
+   4) 主 agent 汇总所有 reviewer 反馈 + 去重（多 reviewer 给同一条建议时合并）
+   5) 处理矩阵:
+      | 级别     | 处理                                              |
+      |---------|--------------------------------------------------|
+      | CRITICAL | **必须修复**后重跑 Phase 4 静态验证 + Phase 4.5 三层验证 |
+      | HIGH     | **必须修复**后同上                                  |
+      | MEDIUM   | 主 agent 自行判断；修了 → 重跑；不修 → 在执行日志说明理由 |
+      | LOW      | 写入 learnings.md 作为 `pitfall`/`style`，不阻塞    |
+   6) 汇总反馈写入任务文件 `## 执行日志` 末尾的 reviewer 反馈区:
+        ```
+        [<时间戳>] reviewer 反馈汇总:
+          - <reviewer-1> (n 条): k1 CRITICAL, k2 HIGH, k3 MEDIUM, k4 LOW
+            * [CRITICAL] <内容>
+            * [HIGH] <内容>
+            ...
+          - <reviewer-2> (m 条): ...
+          总计修复: x 条 CRITICAL/HIGH，y 条 MEDIUM 主 agent 选择修复，z 条 MEDIUM 选择跳过
+        ```
+   7) reviewer 之间反馈冲突（决策 #2）:
+        - 如果两个 reviewer 给出相互矛盾的 CRITICAL 建议（如一个要求加 try/catch，另一个要求让异常透传）
+        - 主 agent 汇总后判断哪一条更符合任务上下文 → 在执行日志记录决策理由
+        - 若主 agent 也无法判断 → **触发阻塞**（status: blocked），blocked_reason: "reviewer 反馈冲突需主人决策"
+   8) reviewer 异常处理（预判 Q2）:
+        - 子 agent 启动失败 / 返回不可解析 → 该 reviewer 视为反馈空，主 agent 继续
+        - 日志记录: "[<时间戳>] reviewer <name> 异常: <error 概要>"
+        - 派生 self-iteration "排查 reviewer <name> 调用异常"（auto 类，priority: low）
+   ```
+
+   **不变量**:
+   - reviewer 子 agent 输出**不进 corrections.md**（corrections 是用户对 agent 的纠正，reviewer 是 agent 间互审 — 预判 Q1）
+   - reviewer 数量 0 / 1 / 2 / 3 必须都跑通；首版 ≥ 4 个时跑全但记 learnings 警告
+   - reviewer 调用失败不阻塞主任务，仅触发派生
 10. **构建验证**（如项目有构建步骤）：
     ```bash
     npm run build / pnpm build / go build ./... / cargo build
