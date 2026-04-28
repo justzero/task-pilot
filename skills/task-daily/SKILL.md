@@ -198,6 +198,26 @@ date +"%Y-%m-%d %H"
 ### 跨项目经验
 ### 效率趋势
 ### 知识生命周期管理（仅晚报执行）
+### Persona 表现（最近 7 天，自任务 #7）
+
+> 扫描所有项目 `done/*.md` 与 `failed/*.md`（completed_at 在最近 7 天内）的 frontmatter `agent` 字段，统计 persona 表现。
+
+输出格式（无数据时整节省略，不输出空表）：
+
+```
+- 使用最多: <persona> (N 次, reject 率 X%)
+- reject 率最高: <persona> (M 次中 K 次 reject) → 已派生改进任务 #<derived-id>
+- 未使用: <persona-A>, <persona-B> ...（建议清理或检查推荐规则）
+```
+
+**触发派生改进任务**（沿用 task-audit 同一阈值，决策 #2）:
+- 某 persona reject 率 ≥ 30% **或** 绝对 reject ≥ 2 → 派生 self-iteration "优化 `<persona>` 描述"（pending 类，每晚最多 3 个）
+- 派生上限合并到全局"自动派生改进任务"上限内（最多 3 个）
+
+**容错（向后兼容）**:
+- 任务文件无 `agent` 字段（任务 #3 之前的旧任务）→ 跳过统计，不报错
+- `agent: ""` 的任务 → 按 `fallback_agent` 统计
+- 分母 < 3 时显示绝对次数（`2/3 reject`），≥ 3 时显示百分比（`67% reject`）
 
 ## 元反思
 ### 全天 corrections 汇总
