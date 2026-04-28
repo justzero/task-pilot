@@ -152,6 +152,72 @@ git rev-parse --abbrev-ref HEAD
 
 > 目标：把可能导致阻塞的问题在创建阶段就解决掉。
 
+### 第三步 c2：选择 persona（智能推荐 + 用户确认）
+
+> 给任务挑一个执行人格（persona），写入 frontmatter `agent` 字段。任务 #3 已经在 frontmatter 里加了 agent / reviewers / fallback_agent 三件套；本步骤负责填好它们。
+>
+> **背景**：persona = 「谁来做」（执行风格 + 偏好），与任务 #5 实现的 task-loop 5d-2 加载逻辑配合。
+
+**步骤 1: 智能推荐主 agent**
+
+读取 `docs/persona-routing.md` 中的关键词路由表，按"任务标题 + 任务描述"做子串匹配，**第一条命中**的规则胜出：
+
+```python
+text = (title + " " + description).lower()
+for rule in load_rules("docs/persona-routing.md"):
+    for kw in rule.keywords:
+        if kw.lower() in text:
+            recommended = rule.persona
+            break
+else:
+    recommended = "task-pilot-default-executor"
+```
+
+如果命中规则 → 记录推荐 persona 与命中关键词；未命中 → fallback 到 default-executor。
+
+**步骤 2: 用 AskUserQuestion 让用户三选一**
+
+```
+为这个任务选一个执行 persona（执行人格 = 风格 + 偏好，不影响流程）：
+  A) 用推荐: <recommended_persona> — <一句话简介>
+     （命中规则: <kw1>, <kw2>...）
+  B) 换一个 — 显示候选列表（agency-engineering-* / agency-design-* / agency-testing-* 等）
+  C) 全部交给 agent 决定（用 default-executor）
+```
+
+- 用户选 A → `agent = recommended_persona`
+- 用户选 B → 二级 AskUserQuestion 列出 agency-* 池中最常用的 8-10 个供选；如果用户的目标 persona 不在列表，给"输入文件名（不含 .md）"的兜底
+- 用户选 C → `agent = ""`（task-loop 会用 fallback_agent，等价 default-executor）
+
+**步骤 3: 询问 reviewers（可选，可跳过）**
+
+> 默认 reviewers 由任务 type 决定（见 docs/persona-routing.md 的 reviewers 推荐表），用户可加/减。
+
+```
+是否指定 reviewer persona（5e Phase 4 自审阶段调用）？
+  A) 用类型默认（feature → [code-reviewer, test-results-analyzer]）
+  B) 自定义（多选）
+  C) 不要 reviewers（reviewers: []）
+```
+
+- 用户选 A → `reviewers = TYPE_DEFAULT[type]`
+- 用户选 B → 多选 AskUserQuestion 从 agency-testing-* + agency-engineering-code-reviewer 等候选中挑
+- 用户选 C → `reviewers = []`
+
+**步骤 4: 写入 frontmatter**
+
+将三个字段写入任务文件 frontmatter（位置在第六步生成模板时确定）：
+
+```yaml
+agent: "<选定值或空>"
+reviewers: [<选定列表或空>]
+fallback_agent: "task-pilot-default-executor"
+```
+
+`fallback_agent` 始终为 `"task-pilot-default-executor"`（不询问用户，由 install.sh symlink 保证可用）。
+
+**降级**：如果 `docs/persona-routing.md` 不存在或解析失败，跳过推荐直接给用户"全部交给 agent (default-executor)"选项，并记录到 learnings.md。
+
 ### 第三步 d：设计讨论（feature / experiment 类型）
 
 > 仅当 type 为 `feature` 或 `experiment` 时执行。`bug-fix` 和 `self-iteration` 跳过此步。

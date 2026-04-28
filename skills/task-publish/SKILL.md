@@ -109,6 +109,17 @@ print(task_id)
 
 如果用户留空 → `depends_on: []`
 
+### 第四步 b2：选择 persona（智能推荐 + 用户确认）
+
+> 复用 task-add 的"第三步 c2: 选择 persona"流程，给任务 frontmatter 填好 agent / reviewers / fallback_agent 三件套。详见 `skills/task-add/SKILL.md` 第三步 c2，要点：
+
+1. **推荐**：按 `docs/persona-routing.md` 的关键词路由表对"任务标题 + 描述"做子串匹配，第一条命中胜出，否则 fallback 到 `task-pilot-default-executor`
+2. **三选一**：用 AskUserQuestion 让用户在「用推荐 / 换一个 / 全部交给 agent (default-executor)」之间选
+3. **reviewers**：可选，默认按 type 推荐（feature → `[agency-engineering-code-reviewer, agency-testing-test-results-analyzer]` / bug-fix → `[agency-engineering-code-reviewer]` / self-iteration → `[]` / experiment → `[agency-testing-reality-checker]`）
+4. **fallback_agent**：始终写 `"task-pilot-default-executor"`
+
+降级：路由文件缺失 → 跳过推荐直接给 default-executor 选项 + 记 learnings.md。
+
 ### 第四步 c：设计讨论（feature / experiment 类型）
 
 > 仅当 type 为 `feature` 或 `experiment` 时执行。`bug-fix` 和 `self-iteration` 跳过。
