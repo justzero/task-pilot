@@ -10,17 +10,31 @@ SKILLS_SRC="$SCRIPT_DIR/skills"
 SKILLS_DST="$HOME/.claude/skills"
 PERSONAS_SRC="$SCRIPT_DIR/personas"
 PERSONAS_DST="$HOME/.claude/agents"
+SCRIPTS_SRC="$SCRIPT_DIR/scripts"
 
 echo "Task Pilot Installer"
 echo "Skill 源码: $SKILLS_SRC"
 echo "Skill 目标: $SKILLS_DST"
 echo "Persona 源码: $PERSONAS_SRC"
 echo "Persona 目标: $PERSONAS_DST"
+echo "Scripts: $SCRIPTS_SRC"
 echo ""
 
 # 确保目标目录存在
 mkdir -p "$SKILLS_DST"
 mkdir -p "$PERSONAS_DST"
+mkdir -p "$SCRIPTS_SRC"
+
+# 给 scripts/*.sh 加可执行位（daemon 生命周期管理脚本）
+if [ -d "$SCRIPTS_SRC" ]; then
+    for s in "$SCRIPTS_SRC"/*.sh; do
+        [ -f "$s" ] || continue
+        if [ ! -x "$s" ]; then
+            chmod +x "$s"
+            echo "  +x: $(basename "$s")"
+        fi
+    done
+fi
 
 # 遍历所有 skill 目录
 for skill_dir in "$SKILLS_SRC"/*/; do
@@ -74,6 +88,20 @@ if [ -d "$PERSONAS_SRC" ]; then
         ln -sf "$src" "$dst"
         echo "  链接 persona: $persona_name → $src"
     done
+fi
+
+# 给 scripts/*.sh 加可执行权限（daemon 生命周期脚本: wake/watchdog/kill）
+SCRIPTS_DIR="$SCRIPT_DIR/scripts"
+if [ -d "$SCRIPTS_DIR" ]; then
+    sh_count=0
+    for sh in "$SCRIPTS_DIR"/*.sh; do
+        [ -f "$sh" ] || continue
+        chmod +x "$sh"
+        sh_count=$((sh_count + 1))
+    done
+    if [ "$sh_count" -gt 0 ]; then
+        echo "  chmod +x: scripts/*.sh ($sh_count 个)"
+    fi
 fi
 
 # 初始化 ~/.tasks/ (如不存在)
