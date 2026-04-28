@@ -165,6 +165,9 @@ created_at: "<ISO 8601 时间戳>"
 started_at: ""
 completed_at: ""
 result: ""
+agent: ""
+reviewers: []
+fallback_agent: "task-pilot-default-executor"
 ---
 
 ## 描述

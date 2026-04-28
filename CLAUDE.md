@@ -53,6 +53,18 @@ queue/ → active/ → done/
 - active/ 同时最多一个文件
 - 每个任务在独立 Git 分支上执行
 
+## 任务 frontmatter Persona 字段（自任务 #3）
+
+任务文件 frontmatter 在标准字段（id/title/type/priority/status/...）外，额外含 3 个 persona 相关字段，把"流程协议（frame）"和"执行人格（persona）"解耦：
+
+| 字段 | 类型 | 缺省 | 语义 |
+|------|------|------|------|
+| `agent` | string | `""` | 主执行 persona 文件名（不含 .md）；留空 = 用 `fallback_agent` |
+| `reviewers` | string[] | `[]` | 5e Phase 4 自审调用的 reviewer persona 列表 |
+| `fallback_agent` | string | `"task-pilot-default-executor"` | persona 缺失时的兜底人格 |
+
+**向后兼容**：旧任务文件没有这三个字段时按缺省值处理，不需要批量回填。详见 `docs/requirements-spec.md §4.3-1`。
+
 ## 两个角色
 
 **总调度 Agent**：在 `~/.tasks/` 目录下运行 Claude Code
