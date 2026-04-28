@@ -160,6 +160,59 @@ skills/task-loop/SKILL.md      personas/*.md → ~/.claude/agents/
 
 > 一个比喻：frame 是"剧本结构"（三幕 / 起承转合），persona 是"演员"。同一个剧本，不同演员演出来风格各异，但情节节奏不变。
 
+## Daemon 生命周期管理（事件驱动 + 闲时关停）
+
+> task-pilot 的 processor（项目内长跑的 Claude Code session）默认按需启动、闲时自动回收，不强制 24×7 常驻。
+>
+> 三个脚本在 `scripts/`，由 `install.sh` 自动 `chmod +x`：
+
+| 脚本 | 用途 | 用法 |
+|------|------|------|
+| `scripts/wake-processor.sh` | 幂等唤醒指定项目的 processor | `./scripts/wake-processor.sh <project>` |
+| `scripts/watchdog.sh` | 扫描所有 processor，闲置 ≥ 30 min 且 queue/active 空 → 关停 | `./scripts/watchdog.sh`（建议 cron/launchd 每 5 min） |
+| `scripts/kill-processor.sh` | 主人手动关停 | `./scripts/kill-processor.sh [<project>]`（不传参 → 关全部） |
+
+### 行为约定
+
+- **session 命名**：`tp-processor-<project-name>`，多项目互不阻塞（决策 #4）
+- **节能**：用 `caffeinate -is` 包裹 — 系统活跃时不睡，闲时不耗电
+- **幂等**：wake 脚本检查 `tmux has-session`，已运行 → 跳过
+- **闲置阈值**：默认 30 分钟，可通过环境变量 `TP_IDLE_THRESHOLD_MIN=N` 覆盖
+- **watchdog 永不误杀**：必须同时满足 (1) queue 空 (2) active 空 (3) done/failed 最新文件 mtime ≥ 阈值
+
+### 调度集成（按需选一种）
+
+第一版**不集成**调度，由用户选择 launchd 或 cron 接入：
+
+**macOS launchd 示例**（推荐 macOS 用户）：
+
+```xml
+<!-- ~/Library/LaunchAgents/com.taskpilot.watchdog.plist -->
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.taskpilot.watchdog</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/<you>/workplace/task-pilot/scripts/watchdog.sh</string>
+  </array>
+  <key>StartInterval</key><integer>300</integer> <!-- 5 min -->
+  <key>StandardOutPath</key><string>/tmp/tp-watchdog.out</string>
+  <key>StandardErrorPath</key><string>/tmp/tp-watchdog.err</string>
+</dict></plist>
+```
+
+加载：`launchctl load ~/Library/LaunchAgents/com.taskpilot.watchdog.plist`
+
+**Linux/macOS cron 示例**：
+
+```cron
+*/5 * * * * /Users/<you>/workplace/task-pilot/scripts/watchdog.sh >> ~/.tasks/watchdog.cron.log 2>&1
+```
+
+### 日志
+
+`watchdog.sh` 写日志到 `~/.tasks/watchdog.log`（每次扫描追加，rotate 由后续派生任务实现）。
+
 ## 知识三层架构
 
 ```
