@@ -10,6 +10,85 @@ Claude Code 跨项目自动化任务调度系统。发布任务后自动执行�
 
 3. **用户纠正是最强信号** — 每次用户纠正都自动记录到 corrections.md，分析标签聚合找系统性盲区，反事实推理评估影响。把"被动接受纠正"变成"主动发现自己的认知缺陷"。
 
+## Frame × Persona 两层架构
+
+task-pilot 把"**做什么 / 怎么走流程**"（frame）和"**谁来做 / 用什么风格做**"（persona）拆成正交两层。一个比喻：frame 是剧本结构，persona 是演员；同一份剧本，换演员风格变但情节节奏不变。
+
+```
+              ┌─────────────────────────────────┐
+              │           Task                  │
+              │  (queue → active → done)        │
+              └────────────┬────────────────────┘
+                           │
+            ┌──────────────┴──────────────┐
+            │                             │
+            ▼                             ▼
+   ┌──────────────────┐          ┌──────────────────┐
+   │  frame（流程层）   │          │ persona（人格层）  │
+   │  ─────────────   │          │ ──────────────   │
+   │  skills/task-    │          │ ~/.claude/agents/ │
+   │  loop/SKILL.md   │          │ ├─ task-pilot-   │
+   │                  │          │ │   default-     │
+   │  • FSM 状态机     │  ⊥(正交)  │ │   executor.md  │
+   │  • TDD 五阶段     │          │ │  (兜底人格)     │
+   │  • 5f-2 复盘门禁   │          │ ├─ agency-eng-  │
+   │  • 派生三分类     │          │ │   frontend-    │
+   │  • 阻塞 + 恢复     │          │ │   developer.md │
+   │  • allowed-tools │          │ │  (180+ 专家)   │
+   │                  │          │ └─ ...           │
+   │ 所有任务共享 1 份 │          │ 每任务独立挑 1 个 │
+   └────────┬─────────┘          └────────┬─────────┘
+            │                             │
+            └──────────┬──────────────────┘
+                       │
+                       ▼
+                ┌──────────────────────┐
+                │  task-loop 5d-2      │
+                │  加载顺序:           │
+                │  1. frame (前缀)     │
+                │  2. 全局/项目知识     │
+                │  3. persona          │
+                │  4. 任务文件          │
+                └──────────────────────┘
+```
+
+### Frame（流程层 — 由 `task-loop` SKILL.md 单点定义）
+
+- 永远不变的"流程协议"：状态机、步骤顺序、工具约束、硬性门禁
+- 全局共享一份，跨任务稳定 → 占据 prompt cache 前缀，命中率最高
+- 详见 `skills/task-loop/SKILL.md`
+
+### Persona（人格层 — 由 `~/.claude/agents/*.md` 提供）
+
+- 描述"我是谁、我擅长什么、我的偏好与禁忌"，**不写步骤**
+- 可逐任务切换：任务文件 frontmatter 设 `agent: <persona-name>` 即可
+- 默认/兜底：`task-pilot-default-executor`（由 `install.sh` symlink）
+- 专家池：通过 [agency-agents](https://github.com/msitarzewski/agency-agents) 引入 180+ 个 `agency-*` persona
+
+### 加载顺序（cache 命中考量）
+
+```
+prompt 注入顺序（自上而下，稳定在前 / 可变在后）:
+  1. frame                       ← 跨所有任务稳定（task-loop SKILL.md）
+  2. ~/.tasks/global-learnings.md ← 跨项目稳定
+  3. project.yaml.knowledge       ← 跨任务稳定
+  4. CLAUDE.md（项目）             ← 跨任务稳定
+  5. learnings.md（项目）          ← 慢变
+  6. persona                      ← 任务级可变 ← 本节
+  7. 任务文件正文                  ← 每任务必变
+```
+
+### 推荐与降级（智能 + 容错）
+
+- **智能推荐**：`task-add` / `task-publish` 根据任务标题/描述按 `docs/persona-routing.md` 关键词路由表推荐主 persona（用户三选一：用推荐 / 换一个 / 用默认）
+- **多视角自审**：5e Phase 4 可派生多个 reviewer 子 agent 互审（≤ 3 个；diff > 1000 行回退主 agent 自检）
+- **三层降级**：`agent` 不存在 → `fallback_agent`；fallback 也不存在 → 内置默认风格（永远不阻塞主任务）
+- **缺失自动补救**：缺失 persona 自动派生 self-iteration "补充缺失的 persona"
+
+### 向后兼容
+
+任务 #3 引入 `agent` / `reviewers` / `fallback_agent` 三件套字段；**旧任务文件无这些字段视为缺省值，不需要批量回填**。
+
 ## 快速开始
 
 ```bash
@@ -132,33 +211,6 @@ Phase 5:   提交 + 自动 merge（按类型和规模决定）
   ├── 有无派生任务？→ 创建或记录"无需派生"
   └── 能做得更好吗？→ 可选反思
 ```
-
-## 双层架构：frame ⊥ persona
-
-task-pilot 把"**做什么 / 怎么走流程**"和"**谁来做 / 用什么风格做**"拆成正交两层：
-
-```
-frame（流程协议）              persona（执行人格）
-─────────────────              ────────────────
-skills/task-loop/SKILL.md      personas/*.md → ~/.claude/agents/
-│                              │
-├─ FSM: queue/active/done...   ├─ 我是谁、我擅长什么
-├─ TDD 五阶段                   ├─ 默认风格（中文优先、TDD 导向）
-├─ 5f-2 强制复盘门禁             ├─ 偏好（边做边记 / 积极派生）
-├─ 派生任务三分类                ├─ 禁忌（不跳测试 / 不未验证就 merge）
-├─ 阻塞与恢复机制                └─ 与其他 persona 的关系
-└─ 工具约束（allowed-tools）
-```
-
-**两层各自负责**：
-- **frame** 由 `task-loop` SKILL.md 提供——状态机、步骤顺序、工具约束、硬性门禁。所有任务共享同一份 frame
-- **persona** 由 `~/.claude/agents/*.md` 提供——任务执行者的"风格 / 偏好 / 禁忌"。可以为不同任务挑不同 persona
-
-**默认人格**：`personas/task-pilot-default-executor.md`（由 `install.sh` symlink 到 `~/.claude/agents/`）。任务 frontmatter 没指定 `agent` 字段、或指定的 persona 不存在时，由它兜底执行。
-
-**专家池**：通过 [agency-agents](https://github.com/msitarzewski/agency-agents) 引入了 180+ 个 `agency-*` 专家 persona（前端 / 后端 / DevOps / 设计 / 测试 / 文案……），任务可在 frontmatter 里 `agent: agency-engineering-frontend-developer` 切换。
-
-> 一个比喻：frame 是"剧本结构"（三幕 / 起承转合），persona 是"演员"。同一个剧本，不同演员演出来风格各异，但情节节奏不变。
 
 ## Daemon 生命周期管理（事件驱动 + 闲时关停）
 

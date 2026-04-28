@@ -53,6 +53,17 @@ queue/ → active/ → done/
 - active/ 同时最多一个文件
 - 每个任务在独立 Git 分支上执行
 
+## Persona 池位置（自任务 #1/#2/#8）
+
+| 来源 | 路径 | 数量 | 来源仓库 |
+|------|------|------|---------|
+| 默认兜底人格 | `~/.claude/agents/task-pilot-default-executor.md` | 1 | task-pilot/personas/ (本仓库) |
+| 专家 persona 池 | `~/.claude/agents/agency-*.md` | 180+ | https://github.com/msitarzewski/agency-agents (MIT) |
+
+- 安装路径：所有 persona 通过 symlink 落到 `~/.claude/agents/`，由 `install.sh`（默认人格）+ 任务 #1 的引入流程（专家池）共同维护
+- 任务文件 frontmatter `agent` 字段填写**文件名（不含 `.md` 后缀）**，如 `agent: "agency-engineering-frontend-developer"`
+- 缺失补救：当 frontmatter 指定的 persona 不存在 → task-loop 5d-2 自动降级 + 派生 self-iteration "补充缺失的 persona"
+
 ## 任务 frontmatter Persona 字段（自任务 #3）
 
 任务文件 frontmatter 在标准字段（id/title/type/priority/status/...）外，额外含 3 个 persona 相关字段，把"流程协议（frame）"和"执行人格（persona）"解耦：
