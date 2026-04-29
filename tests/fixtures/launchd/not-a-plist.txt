@@ -1,0 +1,2 @@
+This is not a valid plist file.
+Used to test the failure path of plutil-based extractors.

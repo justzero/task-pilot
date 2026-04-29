@@ -221,6 +221,8 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 ```
 
+> **可测实现**：本协议步骤 2/3/4 的核心纯函数已抽出到 `scripts/lib/launchd-{paths,domain,plist}.sh`，由 `tests/skills/task-loop/test-5c-3-*.sh` 覆盖（17 个用例，含 fixture plist）。运行 `make test-5c-3` 验证；任务 #35 落地。本节伪代码与这些函数等价，**修协议时同步修函数 + 测试**（双向不变量）。
+
 **步骤 2: 收集任务关联文件路径（明确格式契约）**
 
 仅扫描任务文件 `## 上下文` 章节下 `### 相关文件` 子节中**显式列出**的路径（设计决策 #4：避免扫描爆炸）。
