@@ -504,6 +504,18 @@ chosen_persona =
 
 #### 5e. 执行任务（核心 — TDD + 边做边学）
 
+> **type 分支（自任务 #36）**：根据任务 frontmatter 的 `type` 字段决定走哪条路径：
+>
+> | type | 路径 | 说明 |
+> |------|------|------|
+> | `feature` / `bug-fix` / `self-iteration` / `experiment` | **完整路径**（本节，5e Phase 1 → 2 → 3 → 4 → 4.5 → 5） | 写代码 / 改文档 / 跑测试 / commit |
+> | `verification` | **轻量路径**（→ 5e_verification 章节） | 仅"看 log / 跑命令 / 写日志"，跳过 5c 分支创建 / Phase 2-3 / Phase 4 reviewer / Phase 4.5 三层验证 / Phase 5 commit |
+>
+> verification 类专为"端到端验证 / 烟测 / log 巡检 / 健康检查"任务而设——它们不写代码、不改文档，强行走完整 TDD 流程会浪费 70% 时间。
+> **5f-2 强制复盘永远保留**（协议骨架，所有路径都跑）。
+
+如果 `type == "verification"` → **直接跳到下方 "5e_verification. 验证类轻量路径" 章节（在 5h 之前），不执行 5e Phase 1-5 / 5c 分支创建** —— 由 5e_verification 自行衔接 5f → 5f-2 → 5g/5h 的简化收尾。否则继续：
+
 根据任务描述、验收标准和已加载的上下文，按 TDD 流程执行任务。
 
 **Phase 1: 探索与规划（不写代码）**
@@ -961,6 +973,67 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
 2. 清除 `blocked_at`、`blocked_reason`、`status` 恢复为 `active`
 3. 切换到任务分支，继续从阻塞点执行
 
+#### 5e_verification. 验证类轻量路径（自任务 #36）
+
+> 适用 type: `verification` 的任务，专门处理"端到端验证 / 烟测 / log 巡检 / 健康检查"——这类任务**不写代码、不改文档**，本节跳过完整路径中的 TDD / git / 三层验证环节，目标 ~5-8 分钟而非 25 分钟。
+
+**与完整路径的差异**（明确跳过哪些环节）：
+
+| 环节 | 完整路径 | verification 路径 | 跳过原因 |
+|------|---------|------------------|---------|
+| 5c 创建任务分支 + git stash | ✓ | ✗ **跳过** | 不写代码，不需要分支隔离 |
+| 5c-2 合并依赖分支 | ✓ | ✗ **跳过** | 同上 |
+| 5c-3 daemon-aware 检测 | ✓ | ✗ **跳过** | 不修改任何文件 |
+| 5d 加载三层知识 + persona | ✓ | ✓ 保留 | 验证仍需项目上下文 |
+| 5e Phase 1 探索（轻量版）| 完整 | **轻量版**（看 log / 读相关文件即可，不必拆 8 步） | 验证不规划实现 |
+| 5e Phase 2 RED 写测试 | ✓ | ✗ **跳过** | 无代码可测 |
+| 5e Phase 3 GREEN 实现 | ✓ | ✗ **跳过** | 无代码可写 |
+| 5e Phase 4 多 reviewer 自审 | ✓ | ✗ **跳过** | 无 diff 可 review（reviewers 默认 `[]`） |
+| 5e Phase 4.5 三层验证 | ✓ | ✗ **跳过** | 验证类**本身就是验证**，不需要二次验证 |
+| **5e_verification Phase 2′ 执行验证** | — | ✓ **核心步骤** | 跑命令 / 看输出 / 收集证据 |
+| 5e Phase 5 git commit | ✓ | ✗ **跳过** | 无代码可 commit |
+| 5f 写执行日志 | ✓ | ✓ 保留 | 验证证据 |
+| **5f-2 强制复盘** | ✓ | ✓ **保留**（不可跳） | 协议骨架不变，验证发现的问题要派生 follow-up |
+| 5g/5h 关闭（无 merge / 无 branch 操作） | 含 merge | **简化版**（仅 mv + frontmatter，无 git 操作） | 状态机一致 |
+
+**Phase 1: 轻量探索（必做）**
+
+1. 读取任务文件 `## 描述`、`## 验收标准`、`## 上下文 → ### 相关文件` 中列出的 log 路径或验证命令
+2. 必要时读取相关代码 / 配置文件理解"要验证什么"——但**不必规划实现步骤**（无代码要写）
+3. 不必探索测试框架（无测试可写）
+
+**Phase 2′: 执行验证（核心）**
+
+按任务文件 `## 验收标准` 中描述的验证步骤逐条执行：
+
+| 验证手段 | 适用场景 |
+|---------|---------|
+| `tail -N <log>` / `grep <pattern> <log>` | 查 daemon / 服务日志确认行为 |
+| `curl` / `nc` / API 调用 | 接口端到端测试 |
+| `launchctl list <label>` | 服务状态检查 |
+| 文件系统检查（`ls`、`stat`、`cat`）| 配置 / 输出文件验证 |
+| 子 agent 协助（如 `Agent` 工具）| 复杂验证场景 |
+
+每条验证完成后立即在执行日志记录证据（命令 + 输出摘要），便于后续审计。
+
+**判定结果**：
+- 全部验收标准通过 → 走 5g（简化收尾，跳过 merge）
+- 任一验收标准失败 → 走 5h（简化失败收尾），并**派生 bug-fix 任务**修复（auto 类）
+
+**Phase 3′: 跳到 5f → 5f-2 → 5g/5h**
+
+verification 类不进入 Phase 3-5。直接进入 5f 写日志、5f-2 强制复盘、5g 或 5h 关闭。
+
+**5g 简化收尾（verification 专用）**：
+- 跳过 git commit、merge、branch 删除
+- 直接 `mv active/ → done/`，frontmatter `status=done` / `result=success` / `merged=false`（无分支可 merge）/ `branch=""`
+- 输出报告时强调"验证类任务，无代码 commit"
+
+**5h 简化失败收尾（verification 专用）**：
+- 跳过 git checkout（无分支可清理）
+- 直接 `mv active/ → failed/`，frontmatter `status=failed` / `result=failed` / `branch=""`
+- 必须**派生 bug-fix 任务**修复发现的问题（在执行日志记录派生任务 ID）
+
 #### 5f. 写入执行日志
 
 在任务文件的 `## 执行日志` 部分追加执行记录：
@@ -969,7 +1042,7 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
 ## 执行日志
 
 [<时间戳>] 开始执行
-[<时间戳>] 切换到分支 task/<id>-<slug>
+[<时间戳>] 切换到分支 task/<id>-<slug>     # verification 类跳过此行（无分支创建）
 [<时间戳>] <执行的关键操作描述>
 ...
 [<时间戳>] 执行完成
@@ -1028,6 +1101,8 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
 > 经验库是项目级的（`~/.tasks/projects/<name>/learnings.md`），task-add 创建任务时自动读取并注入上下文。
 
 #### 5g. 执行成功
+
+> **type 守卫（自任务 #36）**：如果 `type == "verification"`，本节的所有"git/merge"操作已在 5e_verification 的"5g 简化收尾"中内联完成，**不再执行本节**。直接由 5e_verification 走 5f → 5f-2 → mv done/ → 输出报告。
 
 任务判定为成功的条件（**全部满足**才算成功）：
 - [ ] 所有验收标准对应的测试通过
@@ -1152,6 +1227,8 @@ experiment 任务不同于其他类型 — 它的目标是**验证一个假设**
    - 直接忽略或 `git branch -D` → 舍弃实验
 
 #### 5h. 执行失败
+
+> **type 守卫（自任务 #36）**：如果 `type == "verification"`，本节的所有"git/branch"操作已在 5e_verification 的"5h 简化失败收尾"中内联完成，**不再执行本节**。直接由 5e_verification 走 5f → 5f-2 → mv failed/ + 派生 bug-fix → 输出报告。
 
 > **persona 加载失败本身不视为任务失败**（自任务 #5）：
 > 5d-2 任何分支（agent 不存在 / fallback 不存在 / persona 文件超大）都走**降级处理**，不进入本节。本节只处理 5e 阶段的代码/测试/构建/lint 等"实质性"失败。

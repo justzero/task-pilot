@@ -35,12 +35,13 @@
 
 ## 任务类型与自动执行规则
 
-| 类型 | auto_execute | 说明 |
-|------|-------------|------|
-| bug-fix | true | 修 bug，相对安全 |
-| self-iteration | true | 自我迭代，风险可控 |
-| feature | false | 功能开发，需确认 |
-| experiment | false | 实验性质，需确认 |
+| 类型 | auto_execute | 执行路径 | 说明 |
+|------|-------------|---------|------|
+| bug-fix | true | 完整 TDD | 修 bug，相对安全 |
+| self-iteration | true | 完整 TDD | 自我迭代，风险可控 |
+| verification | true | 轻量（跳 git/TDD/三层验证） | 端到端验证 / 烟测 / log 巡检（任务 #36 引入） |
+| feature | false | 完整 TDD | 功能开发，需确认 |
+| experiment | false | 完整 TDD | 实验性质，需确认 |
 
 ## 任务生命周期
 

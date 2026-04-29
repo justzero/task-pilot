@@ -88,8 +88,18 @@ reviewer 选择基于任务 type，附加于主 agent 之外：
 | bug-fix | `[agency-engineering-code-reviewer]` |
 | self-iteration | `[]`（多数情况 default-executor 自审够了） |
 | experiment | `[agency-testing-reality-checker]`（实验结论需现实校验） |
+| verification | `[]`（无 diff 可 review，验证类轻量路径，自任务 #36） |
 
 **reviewers 由 task-add / task-publish 在创建任务时**询问用户、或按 type 缺省自动填入；可被用户跳过为 `[]`。具体加载与执行由任务 #6 实现。
+
+### verification type 的主 agent 推荐（自任务 #36）
+
+verification 类的主 agent 推荐顺序：
+1. `agency-testing-test-results-analyzer`（专做"读 log / 解读测试结果 / 派生修复任务"）
+2. `agency-testing-reality-checker`（同样擅长"对照预期校验真实输出"）
+3. `task-pilot-default-executor`（默认兜底）
+
+task-publish 的"第四步 c2 选择 persona"在用户选 type=verification 时，应在三选一里把上面 1/2/3 提供给用户选；用户选"全部交给 agent" → 默认 default-executor。
 
 ## 最常用 Persona 速查表（Top-15）
 

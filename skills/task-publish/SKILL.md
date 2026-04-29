@@ -78,7 +78,7 @@ print(task_id)
 | 字段 | 提示语 | 合法值 |
 |------|--------|--------|
 | title | 请输入任务标题 | 自由文本 |
-| type | 请选择任务类型 (experiment / feature / bug-fix / self-iteration) | `experiment` `feature` `bug-fix` `self-iteration` |
+| type | 请选择任务类型 (experiment / feature / bug-fix / self-iteration / verification) | `experiment` `feature` `bug-fix` `self-iteration` `verification` |
 | priority | 请选择优先级 (high / medium / low) | `high` `medium` `low` |
 | description | 请输入任务描述 | 自由文本（多行） |
 | acceptance_criteria | 请输入验收标准（多条用换行分隔） | 自由文本（多行） |
@@ -90,12 +90,13 @@ print(task_id)
 > 仅当 type 为 `bug-fix` 时。检查描述是否涉及 UI 变更或多模块改动 → 建议升级为 feature。
 > 详细逻辑与 task-add 的"第三步 a2"相同。
 
-### 第四步 a3：目标确认（bug-fix / self-iteration 类型）
+### 第四步 a3：目标确认（bug-fix / self-iteration / verification 类型）
 
-> 仅当 type 为 `bug-fix` 或 `self-iteration` 时执行。`feature` 和 `experiment` 跳过。
+> 仅当 type 为 `bug-fix`、`self-iteration` 或 `verification` 时执行。`feature` 和 `experiment` 跳过。
 
 - **bug-fix** → 问：`这个 bug 修复后，预期的正确行为是什么？`
 - **self-iteration** → 问：`这个改进完成后，目标状态是什么？`
+- **verification**（自任务 #36）→ 问：`要验证什么？（一句话：要看哪个 log / 跑哪个命令 / 期望看到什么状态）`
 
 将回答作为验收标准的第一条插入。
 
@@ -114,8 +115,9 @@ print(task_id)
 > 复用 task-add 的"第三步 c2: 选择 persona"流程，给任务 frontmatter 填好 agent / reviewers / fallback_agent 三件套。详见 `skills/task-add/SKILL.md` 第三步 c2，要点：
 
 1. **推荐**：按 `docs/persona-routing.md` 的关键词路由表对"任务标题 + 描述"做子串匹配，第一条命中胜出，否则 fallback 到 `task-pilot-default-executor`
+   - **verification 类例外**（自任务 #36）：当 `type=verification` 时，绕过关键词路由，直接给出三选项：`agency-testing-test-results-analyzer`（默认推荐，专做 log 解读）/ `agency-testing-reality-checker`（对照预期校验真实输出）/ `task-pilot-default-executor`（兜底）
 2. **三选一**：用 AskUserQuestion 让用户在「用推荐 / 换一个 / 全部交给 agent (default-executor)」之间选
-3. **reviewers**：可选，默认按 type 推荐（feature → `[agency-engineering-code-reviewer, agency-testing-test-results-analyzer]` / bug-fix → `[agency-engineering-code-reviewer]` / self-iteration → `[]` / experiment → `[agency-testing-reality-checker]`）
+3. **reviewers**：可选，默认按 type 推荐（feature → `[agency-engineering-code-reviewer, agency-testing-test-results-analyzer]` / bug-fix → `[agency-engineering-code-reviewer]` / self-iteration → `[]` / experiment → `[agency-testing-reality-checker]` / verification → `[]`（无 diff 可 review））
 4. **fallback_agent**：始终写 `"task-pilot-default-executor"`
 
 降级：路由文件缺失 → 跳过推荐直接给 default-executor 选项 + 记 learnings.md。
