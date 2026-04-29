@@ -214,29 +214,16 @@ Phase 5:   提交 + 自动 merge（按类型和规模决定）
 
 ## Daemon-aware 编辑保护（5c-3）
 
-> 编辑被外部 daemon（launchd / cron / supervisor）实时调度的脚本时，task-loop 自动暂停对应 daemon，避免半成品代码被触发后产生 collateral damage。
+> 编辑被 macOS **launchd** 实时调度的脚本时，task-loop 在切分支前 `launchctl bootout` 暂停对应 daemon，做完任务再 `launchctl bootstrap` 恢复，避免 daemon 跑半成品代码触发 collateral damage。
+>
+> 事故来源：hermes/#19（2026-04-29）编辑 `feishu-pushback.py` 时 launchd 30s tick 跑半改完态，发出 15+ 条错误飞书消息。
 
-**触发条件**：任务 `## 上下文 → 相关文件` 中显式列出的路径出现在 `~/Library/LaunchAgents/*.plist` 或 `~/Library/LaunchDaemons/*.plist`（含系统级 `/Library/...`）的 `ProgramArguments` 中。
+- **触发**：任务 `## 上下文 → ### 相关文件` 中显式列出的路径，命中 `~/Library/LaunchAgents/*.plist`、`~/Library/LaunchDaemons/*.plist`、`/Library/LaunchAgents/*.plist`、`/Library/LaunchDaemons/*.plist` 中任意 plist 的 `ProgramArguments` / `WatchPaths`（用 `plutil` 解析，自动归一化 `~`/`$HOME`/绝对路径三种形态）
+- **恢复路径**：5g.6（成功）/ 5h.5（失败）/ 僵尸超时 / multi-active 清理 — 4 处统一调用 5x reload-helper（try-finally 不变量）
+- **失败处理**：bootout 失败 → fail-safe 终止任务并尽量回滚已 unload；reload 失败 → 执行日志 `[DAEMON-RELOAD-FAILED]` 标记，主人手动 bootstrap
+- **范围**：v1 仅 macOS launchd 用户级 daemon；系统级 `/Library/LaunchDaemons/` 跳过并日志提醒（需 sudo）；cron / systemd / supervisor 留待后续 self-iteration
 
-**保护流程**：
-
-```
-5c-3 命中 → launchctl bootout 卸载相关 daemon
-         → 在任务文件 ## 已暂停的 daemon 章节持久化 (label, plist) 列表
-5g 完成 → 5g-3 launchctl bootstrap 强制 reload
-5h 失败 → 5h-1 launchctl bootstrap 强制 reload（try-finally 不变量）
-僵尸超时 / 多 active 文件 → 同样恢复 daemon
-reload 失败 → 执行日志醒目标记，主人手动 bootstrap，不影响任务结果
-```
-
-**关键不变量**：
-
-- 仅检查 `## 上下文 → 相关文件` 显式列出的路径（避免扫描爆炸）
-- 仅 macOS launchd 首版；Linux/systemd 留待后续 self-iteration
-- bootout 失败 → fail-safe 终止任务，已 unload 的部分尝试 bootstrap 回去
-- 任何状态切换（success / failed / zombie / multi-active）都尝试 reload，绝不留 daemon 永久 unload
-
-**事故来源**：hermes/#19（2026-04-29）— 编辑 `feishu-pushback.py` 时 launchd 30s tick 跑半改完态，发出 13+ 条错误飞书消息刷屏。
+详细协议见 `skills/task-loop/SKILL.md` 5c-3 / 5x / 5g.6 / 5h.5 章节。
 
 ## Daemon 生命周期管理（事件驱动 + 闲时关停）
 
