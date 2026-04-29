@@ -212,6 +212,32 @@ Phase 5:   提交 + 自动 merge（按类型和规模决定）
   └── 能做得更好吗？→ 可选反思
 ```
 
+## Daemon-aware 编辑保护（5c-3）
+
+> 编辑被外部 daemon（launchd / cron / supervisor）实时调度的脚本时，task-loop 自动暂停对应 daemon，避免半成品代码被触发后产生 collateral damage。
+
+**触发条件**：任务 `## 上下文 → 相关文件` 中显式列出的路径出现在 `~/Library/LaunchAgents/*.plist` 或 `~/Library/LaunchDaemons/*.plist`（含系统级 `/Library/...`）的 `ProgramArguments` 中。
+
+**保护流程**：
+
+```
+5c-3 命中 → launchctl bootout 卸载相关 daemon
+         → 在任务文件 ## 已暂停的 daemon 章节持久化 (label, plist) 列表
+5g 完成 → 5g-3 launchctl bootstrap 强制 reload
+5h 失败 → 5h-1 launchctl bootstrap 强制 reload（try-finally 不变量）
+僵尸超时 / 多 active 文件 → 同样恢复 daemon
+reload 失败 → 执行日志醒目标记，主人手动 bootstrap，不影响任务结果
+```
+
+**关键不变量**：
+
+- 仅检查 `## 上下文 → 相关文件` 显式列出的路径（避免扫描爆炸）
+- 仅 macOS launchd 首版；Linux/systemd 留待后续 self-iteration
+- bootout 失败 → fail-safe 终止任务，已 unload 的部分尝试 bootstrap 回去
+- 任何状态切换（success / failed / zombie / multi-active）都尝试 reload，绝不留 daemon 永久 unload
+
+**事故来源**：hermes/#19（2026-04-29）— 编辑 `feishu-pushback.py` 时 launchd 30s tick 跑半改完态，发出 13+ 条错误飞书消息刷屏。
+
 ## Daemon 生命周期管理（事件驱动 + 闲时关停）
 
 > task-pilot 的 processor（项目内长跑的 Claude Code session）默认按需启动、闲时自动回收，不强制 24×7 常驻。

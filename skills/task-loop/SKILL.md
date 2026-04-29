@@ -56,13 +56,13 @@ allowed-tools:
 ls ~/.tasks/projects/<name>/active/*.md 2>/dev/null
 ```
 
-如果 active/ 中存在 **多于一个** 文件，这是异常状态。读取每个文件的 `started_at`，保留 `started_at` 最早的那个文件，将其余文件全部移至 `failed/`，更新其 frontmatter `status: "failed"`、`result: "zombie-timeout"`、`completed_at: "<当前 ISO 8601 时间戳>"`，并在每个被移除文件的执行日志中记录：`[<时间戳>] active/ 存在多个任务文件（异常），仅保留 started_at 最早的任务，本任务移至 failed/`。处理完毕后，继续以保留的那个文件进入情况 A 的逻辑。
+如果 active/ 中存在 **多于一个** 文件，这是异常状态。读取每个文件的 `started_at`，保留 `started_at` 最早的那个文件，将其余文件全部移至 `failed/`，更新其 frontmatter `status: "failed"`、`result: "zombie-timeout"`、`completed_at: "<当前 ISO 8601 时间戳>"`，并在每个被移除文件的执行日志中记录：`[<时间戳>] active/ 存在多个任务文件（异常），仅保留 started_at 最早的任务，本任务移至 failed/`。**对每个被移到 failed/ 的文件，按 5h-1 流程读取 `## 已暂停的 daemon` 章节并 `launchctl bootstrap` 恢复（try-finally 不变量）**。处理完毕后，继续以保留的那个文件进入情况 A 的逻辑。
 
 #### 情况 A：active/ 有文件
 
 读取该任务文件的 frontmatter，检查 `started_at` 字段：
 
-0. 如果 `started_at` 为空或无法解析为有效时间戳，视为僵尸任务（可能由崩溃的 session 遗留）。直接将该文件从 `active/` 移至 `failed/`，更新 frontmatter `status: "failed"`、`result: "zombie-timeout"`、`completed_at: "<当前 ISO 8601 时间戳>"`，并在执行日志中记录：`[<时间戳>] started_at 为空或无法解析，判定为崩溃遗留僵尸任务，移至 failed/`。然后继续执行后续步骤（检查队列）。
+0. 如果 `started_at` 为空或无法解析为有效时间戳，视为僵尸任务（可能由崩溃的 session 遗留）。直接将该文件从 `active/` 移至 `failed/`，更新 frontmatter `status: "failed"`、`result: "zombie-timeout"`、`completed_at: "<当前 ISO 8601 时间戳>"`，并在执行日志中记录：`[<时间戳>] started_at 为空或无法解析，判定为崩溃遗留僵尸任务，移至 failed/`。**按 5h-1 流程读取 `## 已暂停的 daemon` 章节并 bootstrap 恢复（try-finally 不变量）**。然后继续执行后续步骤（检查队列）。
 1. 计算 `started_at` 距离当前时间的差值。
 2. 如果 **超过 2 小时**（僵尸任务）：
    - 用 Bash `mv` 将该文件从 `active/` 移至 `failed/`：
@@ -77,6 +77,7 @@ ls ~/.tasks/projects/<name>/active/*.md 2>/dev/null
      ```
      [<时间戳>] 任务超时（started_at 距今超过 2 小时），标记为僵尸任务并移至 failed/
      ```
+   - **僵尸恢复 daemon（try-finally 不变量）**：读取该任务文件 `## 已暂停的 daemon` 章节（若存在），逐个 `launchctl bootstrap gui/$(id -u) <plist>`，成功 → 执行日志追加 `[<时间戳>] 僵尸超时但已 reload daemon <label>`；失败 → **醒目**记录主人需手动 bootstrap 命令。
    - 输出提示后继续执行后续步骤（检查队列）。
 3. 如果 **未超过 2 小时**（任务正在正常执行）：
    - 输出：`任务 <id> 正在执行中，跳过本次 tick。`
@@ -191,6 +192,96 @@ git merge <dep_branch> --no-ff -m "merge dep: task #<dep_id> for task #<id>"
 
 - merge 成功 → 继续
 - merge 冲突 → 触发阻塞：`blocked_reason: "合并依赖分支 <dep_branch> 时冲突，需人工解决"`
+
+**5c-3. daemon-aware 检测与保护（macOS launchd 首版）**
+
+> **背景（事故来源）**：编辑被外部 daemon（launchd / cron / systemd timer / supervisor）**实时调度**的脚本时，daemon 在编辑过程中跑半成品代码会触发 collateral damage。
+> 真实事故（hermes/#19, 2026-04-29）：编辑 `feishu-pushback.py` 时 launchd 30s tick 跑半改完态 → 把 tuple 当 set 用 → 把所有 done 任务当成"未推送"全推一遍 → **15+ 条飞书消息刷屏给主人**。
+> 5c "git stash + 切分支"假设工作区改动只影响 task-loop 自身执行；本步骤补上"被外部 daemon 调度"这条盲点。
+
+**步骤 1: 平台探测（fail-soft）**
+
+```bash
+if ! command -v launchctl >/dev/null 2>&1; then
+  # 非 macOS 或 launchctl 不可用 → 跳过 daemon 保护
+  log "[<时间戳>] 5c-3: 未检测到 launchctl，跳过 daemon 保护（建议主人手动确认外部 daemon）"
+  → 直接进入 5d
+fi
+```
+
+> Linux/systemd / 通用 cron 留待后续 self-iteration（任务 #21 设计决策 #1）。
+
+**步骤 2: 收集任务关联文件路径**
+
+仅扫描任务文件 `## 上下文` 章节下 `### 相关文件` 子节中**显式列出**的路径（设计决策 #4：避免扫描爆炸）：
+
+```
+读取任务文件的 ## 上下文 → ### 相关文件 子节
+逐行解析以 `~` 或 `/` 开头的路径，把 `~` 展开为绝对路径
+不存在的路径直接跳过（任务可能创建新文件，不是事故场景）
+```
+
+**步骤 3: grep plist 找出关联 daemon（决策 #2: grep plist 优于 launchctl print）**
+
+对每个文件路径 `<file>`：
+
+```bash
+# 在用户级 + 系统级 LaunchAgents/Daemons 中精确匹配
+grep -l -F "$file" \
+  ~/Library/LaunchAgents/*.plist \
+  ~/Library/LaunchDaemons/*.plist \
+  /Library/LaunchAgents/*.plist \
+  /Library/LaunchDaemons/*.plist 2>/dev/null
+```
+
+每条命中的 plist：
+- 提取 `<key>Label</key><string>...</string>` 中的 label
+- 加入 `daemons_to_reload` 列表（去重，决策 #5：多 plist 关联同一脚本 → 全部 unload + 全部 reload）
+
+如果 `daemons_to_reload` 为空 → 在执行日志记录 `[<时间戳>] 5c-3: 未发现关联 daemon` → 直接进入 5d。
+
+**步骤 4: 暂停 daemon（fail-safe：bootout 失败立即终止任务）**
+
+```bash
+for (label, plist) in daemons_to_reload:
+  launchctl bootout gui/$(id -u)/<label>
+  if 失败:
+    # fail-safe: 已 unload 的部分先 bootstrap 回去（try-finally 思路）
+    for 已成功 unload 的 (prev_label, prev_plist):
+      launchctl bootstrap gui/$(id -u) <prev_plist>
+    将任务移至 failed/
+    frontmatter: status=failed / result=failed / completed_at=<时间戳>
+    执行日志记录: "[<时间戳>] 5c-3: bootout <label> 失败（exit=<code>），fail-safe 终止任务"
+    → 跳到第六步（60 秒间隔）
+
+  执行日志记录: "[<时间戳>] 5c-3: 已 unload daemon <label>，请勿手动 load 直至本任务完成"
+```
+
+**步骤 5: 持久化 daemon 列表（供 5g/5h 恢复）**
+
+在任务文件末尾追加（已存在则更新）：
+
+```markdown
+## 已暂停的 daemon（5c-3 写入，供 5g/5h 恢复）
+
+- label: <label-1>
+  plist: <plist-path-1>
+- label: <label-2>
+  plist: <plist-path-2>
+```
+
+> **不变量**：此章节存在 ⇔ 5g/5h 必须执行 reload。即使 5e 阶段任务失败、阻塞、僵尸超时、用户中断，对应的恢复路径都必须读这个章节并尝试 bootstrap（try-finally 全覆盖）。
+
+> **已知限制（任务 #21 Phase 4.5 验证暴露）**：plist 的 `ProgramArguments` 常常指向 wrapper（如 `feishu-pushback-wrapper.sh`），wrapper 内部 `exec` 真正的脚本（`feishu-pushback.py`）。
+> 当任务只在 `## 上下文 → 相关文件` 列出 `.py` 时，5c-3 grep 直接命中不到 plist → **保护失效**。
+> **缓解措施**（任务作者侧）：列出"被 daemon 实时跑的脚本"时，**必须同时列出 wrapper 和真正的脚本**。例如：
+> ```
+> ### 相关文件
+> - ~/.hermes/scripts/feishu-pushback-wrapper.sh   # ← launchd plist 指向这里
+> - ~/.hermes/scripts/feishu-pushback.py            # ← wrapper exec 这里，是实际编辑目标
+> ```
+> wrapper 命中即触发 daemon 暂停，编辑 `.py` 时 daemon 已 unload 不会被触发。
+> 若任务作者忘记列 wrapper → 后续可通过 self-iteration 任务"5c-3 增加 wrapper 跟随"修复（grep 命中后再扫 wrapper 内容找 exec 目标）。
 
 #### 5d. 加载上下文与三层知识
 
@@ -874,7 +965,27 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
    ```bash
    git checkout <default_branch>
    ```
-6. 输出完成报告：
+
+6. **5g-3. 恢复 daemon（若 5c-3 暂停过）**：
+
+   读取任务文件 `## 已暂停的 daemon` 章节（不存在 → 跳过此步骤）。
+   对每条 `(label, plist)`：
+
+   ```bash
+   launchctl bootstrap gui/$(id -u) <plist>
+   # 验证 daemon 状态
+   launchctl print gui/$(id -u)/<label> 2>&1 | grep -E "state = (running|waiting)"
+   ```
+
+   - **bootstrap + 验证均成功** → 执行日志记录 `[<时间戳>] 5g-3: 已 reload daemon <label>`
+   - **bootstrap 失败 / 验证未命中** → 执行日志**醒目**记录（不 retry，决策 #3）：
+     ```
+     [<时间戳>] ⚠️ 5g-3: daemon <label> reload 失败 — 主人需手动执行：
+       launchctl bootstrap gui/$(id -u) <plist>
+     ```
+   - **任一 reload 失败不让任务 5g 整体失败** — 任务本身已成功，只是 daemon 恢复需要主人介入；任务文件保留在 done/
+
+7. 输出完成报告：
    ```
    任务 #<id> 执行成功。
      分支:    task/<id>-<slug>
@@ -882,6 +993,7 @@ pending 类任务写入 queue/ 后，通知用户（lark-cli 或终端），用�
      验收标准: X/Y 已覆盖
      Commits: N 个
      已合并:  是/否（原因）
+     恢复 daemon: <reload 成功/失败列表>（若 5c-3 暂停过）
      状态:    done
    ```
 
@@ -952,12 +1064,30 @@ experiment 任务不同于其他类型 — 它的目标是**验证一个假设**
    - `result: "failed"`
    - `completed_at: "<当前 ISO 8601 时间戳>"`
    - `branch: "task/<id>-<slug>"`
-5. 输出：
+
+5. **5h-1. 恢复 daemon（若 5c-3 暂停过 — try-finally 不变量）**：
+
+   即使任务失败，5c-3 暂停的 daemon **必须**尝试恢复，否则 daemon 永久 unload。读取任务文件 `## 已暂停的 daemon` 章节（不存在 → 跳过）。对每条 `(label, plist)`：
+
+   ```bash
+   launchctl bootstrap gui/$(id -u) <plist>
+   ```
+
+   - 成功 → 执行日志记录 `[<时间戳>] 5h-1: 已 reload daemon <label>（任务失败但 daemon 已恢复）`
+   - 失败 → 执行日志**醒目**记录：
+     ```
+     [<时间戳>] ⚠️ 5h-1: daemon <label> reload 失败 — 主人需立即手动执行：
+       launchctl bootstrap gui/$(id -u) <plist>
+     ```
+   - **不因 reload 失败而改写任务结果** — 任务本身的失败原因保持不变
+
+6. 输出：
    ```
    任务 <id> 执行失败。
      分支: task/<id>-<slug>（已保留，可用于调试）
      状态: failed
      错误: <错误概要>
+     恢复 daemon: <reload 成功/失败列表>（若 5c-3 暂停过）
    ```
 
 ### 第六步：调度下一次 tick
