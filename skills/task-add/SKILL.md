@@ -75,7 +75,7 @@ git rev-parse --abbrev-ref HEAD
 | 字段 | 提示语 | 合法值 |
 |------|--------|--------|
 | title | 请输入任务标题 | 自由文本 |
-| type | 请选择任务类型 (experiment / feature / bug-fix / self-iteration) | `experiment` `feature` `bug-fix` `self-iteration` |
+| type | 请选择任务类型 (experiment / feature / bug-fix / self-iteration / verification) | `experiment` `feature` `bug-fix` `self-iteration` `verification` |
 | priority | 请选择优先级 (high / medium / low) | `high` `medium` `low` |
 | description | 请输入任务描述（尽量详细，包括背景、动机、约束） | 自由文本（多行） |
 | acceptance_criteria | 请输入验收标准（多条用换行分隔） | 自由文本（多行） |
@@ -99,9 +99,9 @@ git rev-parse --abbrev-ref HEAD
 用户选 A → 将 type 改为 `feature`，后续走第三步 d 设计讨论。
 用户选 B → 保持 bug-fix，继续下方目标确认。
 
-### 第三步 a3：目标确认（bug-fix / self-iteration 类型）
+### 第三步 a3：目标确认（bug-fix / self-iteration / verification 类型）
 
-> 仅当 type 为 `bug-fix` 或 `self-iteration` 时执行。`feature` 和 `experiment` 跳过（它们有更详细的设计讨论）。
+> 仅当 type 为 `bug-fix`、`self-iteration` 或 `verification` 时执行。`feature` 和 `experiment` 跳过（它们有更详细的设计讨论）。
 
 用一个问题确认最终目标，让 agent 执行时有明确的判定标准：
 
@@ -115,6 +115,12 @@ git rev-parse --abbrev-ref HEAD
 ```
 这个改进完成后，目标状态是什么？
 （一句话描述改进后应该达到的效果）
+```
+
+**verification**（自任务 #36）：
+```
+要验证什么？
+（一句话描述：要看哪个 log / 跑哪个命令 / 期望看到什么状态）
 ```
 
 将用户回答作为验收标准的**第一条**插入（最核心的判定依据），格式：
@@ -174,6 +180,8 @@ else:
 ```
 
 如果命中规则 → 记录推荐 persona 与命中关键词；未命中 → fallback 到 default-executor。
+
+**verification 类例外（自任务 #36）**：当 `type=verification` 时，绕过关键词路由，直接把 `recommended = "agency-testing-test-results-analyzer"`，并在步骤 2 的"换一个"候选列表中优先列出 `agency-testing-test-results-analyzer` / `agency-testing-reality-checker` / `task-pilot-default-executor` 三个推荐选项。
 
 **步骤 2: 用 AskUserQuestion 让用户三选一**
 

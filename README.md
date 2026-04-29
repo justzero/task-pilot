@@ -148,12 +148,15 @@ git clone <repo> && cd task-pilot && ./install.sh
 
 ## 任务类型与创建流程
 
-| 类型 | 创建时交互 | 自动 merge | 说明 |
-|------|----------|-----------|------|
-| `bug-fix` | 目标确认（一句话）+ 大 bugfix 建议升级为 feature | 是 | 修 bug |
-| `self-iteration` | 目标确认（一句话） | 是 | 重构、基础设施 |
-| `feature` | 2-3 个设计问题讨论 | 小改动自动，大改动留分支 | 功能开发 |
-| `experiment` | 2-3 个设计问题讨论 | 永远留分支，多轮迭代 | 验证假设 |
+| 类型 | 创建时交互 | 自动 merge | 执行路径 | 说明 |
+|------|----------|-----------|---------|------|
+| `bug-fix` | 目标确认（一句话）+ 大 bugfix 建议升级为 feature | 是 | 完整 TDD | 修 bug |
+| `self-iteration` | 目标确认（一句话） | 是 | 完整 TDD | 重构、基础设施 |
+| `feature` | 2-3 个设计问题讨论 | 小改动自动，大改动留分支 | 完整 TDD | 功能开发 |
+| `experiment` | 2-3 个设计问题讨论 | 永远留分支，多轮迭代 | 完整 TDD | 验证假设 |
+| `verification` | 一句话目标确认（要看哪个 log / 跑哪个命令） | 不需要 merge（无 commit） | **轻量路径**（跳过 git/TDD/三层验证） | 端到端验证 / 烟测 / log 巡检 |
+
+> verification 类专为"已实现功能的端到端验证"而设计——不写代码，只跑命令 + 看 log + 写日志关闭。预算 ~5-8 分钟而非完整路径的 ~25 分钟。详见 `skills/task-loop/SKILL.md` "5e_verification" 章节。
 
 ## 任务状态
 
@@ -473,6 +476,7 @@ version: 1
 auto_execute_rules:
   bug-fix: true
   self-iteration: true
+  verification: true
   feature: false
   experiment: false
 daily:

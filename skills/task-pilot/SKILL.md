@@ -56,6 +56,7 @@ version: 1
 auto_execute_rules:
   bug-fix: true
   self-iteration: true
+  verification: true
   feature: false
   experiment: false
 daily:
